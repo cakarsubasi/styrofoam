@@ -102,11 +102,6 @@ pub fn create_buffer_with_data(
 }
 
 /// Fill every mip level after the first one by repeatedly downscaling the previous level
-///
-/// All levels of `texture` must be in the [rhi::ImageLayout::General] layout with the first level
-/// already written.
-///
-/// The format of `texture` must support blitting with linear filtering.
 fn generate_mipmaps(command_buffer: &mut rhi::CommandBuffer, texture: rhi::GpuImage) {
     let info = texture.info();
     let level_region = |level: u32| {
@@ -151,21 +146,9 @@ pub fn create_texture_blocking(
     // Can also transition to general instead one time, which should be optimal on most modern platforms
     let upload_semaphore = device.create_semaphore(0);
     let mut command_buffer = queue.begin_recording(0);
-    command_buffer.image_barrier(
-        rhi::Stage::TopOfPipe,
-        rhi::Stage::Transfer,
-        texture,
-        rhi::ImageLayout::General,
-    );
     command_buffer.copy_to_image(staging, texture.full_region());
     generate_mipmaps(&mut command_buffer, texture);
-    command_buffer.image_barrier(
-        rhi::Stage::Transfer,
-        rhi::Stage::FragmentShader,
-        texture,
-        rhi::ImageLayout::ShaderReadOnlyOptimal,
-    );
-    command_buffer.signal_after(rhi::Stage::BottomOfPipe, &upload_semaphore, 1);
+    command_buffer.signal_after(rhi::Stage::Transfer, &upload_semaphore, 1);
     unsafe { queue.submit(&[command_buffer]).unwrap() };
 
     // Wait for the submission, after which the staging buffer is no longer in use

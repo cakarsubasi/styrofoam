@@ -779,14 +779,13 @@ pub trait DeviceRHI {
     /// Create an image
     ///
     /// Creates an image with the specified details of sufficient size and returns a handle. The handle can be
-    /// freed with a call to [DeviceRHI::destroy_image]. When created, an image is in an undefined layout and can be
-    /// transitioned to a different layout by calling [CommandRHI::image_barrier].
+    /// freed with a call to [DeviceRHI::destroy_image].
     ///
     /// Unlike buffers, images cannot be accessed directly and can only be
-    /// accessed through a descriptor. A descriptor can be acquired by passing an image that is not in the undefined
-    /// layout to [DeviceRHI::get_image_descriptor]. The acquired descriptor data can be written to a buffer created
-    /// with [BufferUsage::DescriptorHeap], see [CommandRHI::bind_descriptor_heap] for more details. Once written,
-    /// the image can be accessed within a shader by creating an opaque handle using its index within the descriptor heap.
+    /// accessed through a descriptor. A descriptor can be acquired by passing an image to [DeviceRHI::get_image_descriptor].
+    /// The acquired descriptor data can be written to a buffer created with [BufferUsage::DescriptorHeap], see
+    /// [CommandRHI::bind_descriptor_heap] for more details. Once written, the image can be accessed within a shader by
+    /// creating an opaque handle using its index within the descriptor heap.
     ///
     /// ```slang
     /// let texture = Sampler2D.Handle(uint2(texture_id, sampler_id));
@@ -798,10 +797,6 @@ pub trait DeviceRHI {
     ///
     /// # Valid usage
     /// - TODO
-    ///
-    /// # Notes
-    /// It is probably a design mistake to have
-    ///
     fn create_image(&mut self, details: &ImageInfo) -> GpuImage;
 
     /// Acquire a host mapped pointer to buffer
@@ -885,7 +880,6 @@ pub trait DeviceRHI {
     /// # Valid usage
     /// - `descriptor_heap` feature must be enabled
     /// - `image` must be live
-    /// - `image` must not be in the undefined layout
     fn get_image_descriptor(&self, image: GpuImage) -> ImageDescriptor;
 
     /// Get bytes for a storage image descriptor
@@ -893,7 +887,6 @@ pub trait DeviceRHI {
     /// # Valid usage
     /// - `descriptor_heap` feature must be enabled
     /// - `image` must be live
-    /// - `image` must not be in the undefined layout
     fn get_image_descriptor_rw(&self, image: GpuImage) -> ImageDescriptor;
 
     /// Get bytes for an immutable sampler descriptor
@@ -909,7 +902,6 @@ pub trait DeviceRHI {
     /// - `idx` must be lower than the maximum number of descriptors
     /// - `image` must be a sampled image
     /// - `image` must be live
-    /// - `image` must not be in the undefined layout
     fn write_sampled_image_descriptor(&mut self, idx: usize, image: GpuImage);
 
     /// Write a sampler descriptor to the managed descriptor heap
@@ -925,7 +917,6 @@ pub trait DeviceRHI {
     /// - `idx` must be lower than the maximum number of descriptors
     /// - `image` must be a storage image
     /// - `image` must be live
-    /// - `image` must be in the general layout whenever it is accessed through this descriptor
     fn write_storage_image_descriptor(&mut self, idx: usize, image: GpuImage);
 
     /// Acquire a submission queue and allocate command buffers
@@ -1166,29 +1157,6 @@ pub enum Hazard {
     AllAccesses,
 }
 
-/// Layout of an image and its resources
-///
-/// The optimal memory layout of an image will typically depend on what an image is being used for.
-#[derive(Debug, Clone, Copy)]
-pub enum ImageLayout {
-    /// The undefined image layout
-    ///
-    /// An image starts in the undefined layout when created
-    Undefined,
-    /// General image layout
-    ///
-    /// Can be used for most tasks
-    General,
-    /// Optimal layout for reading within a pass
-    ShaderReadOnlyOptimal,
-    /// Optimal layout for copying from
-    TransferSrcOptimal,
-    /// Optimal layout to copy to
-    TransferDstOptimal,
-    /// Optimal layout for an input attachment
-    RenderingLocalRead,
-}
-
 pub type PushData<'a> = &'a [u8];
 
 /// Structure for indirect drawing
@@ -1243,7 +1211,6 @@ pub trait CommandRHI {
     ///
     /// # Valid usage
     /// - `dst_image` must be within the bounds of its image
-    /// - `dst_image.image` must be in the [ImageLayout::General] layout
     /// - `src_buffer` must be large enough to hold the texels of the region
     fn copy_to_image(&mut self, src_buffer: Self::GpuPtr, dst_image: ImageCopyRegion);
 
@@ -1253,7 +1220,6 @@ pub trait CommandRHI {
     ///
     /// # Valid usage
     /// - `src_image` must be within the bounds of its image
-    /// - `src_image.image` must be in the [ImageLayout::General] layout
     /// - `dst_buffer` must be large enough to hold the texels of the region
     fn copy_from_image(&mut self, src_image: ImageCopyRegion, dst_buffer: Self::GpuPtr);
 
@@ -1265,7 +1231,6 @@ pub trait CommandRHI {
     /// # Valid usage
     /// - Both regions must be within the bounds of their images
     /// - Both regions must have the same number of layers
-    /// - Both images must be in the [ImageLayout::General] layout
     /// - If the regions differ in extent or format, both formats must support blitting and linear filtering,
     /// and neither image may be multisampled
     /// - If the regions are of the same image, they must not overlap
@@ -1300,12 +1265,6 @@ pub trait CommandRHI {
     /// ```
     fn barrier(&mut self, before: Stage, after: Stage, hazards: Hazard);
 
-    /// Perform an image layout transition
-    ///
-    /// # Valid usage
-    /// - `image` must be a valid image
-    /// - `layout` must not be [ImageLayout::Undefined]
-    fn image_barrier(&mut self, before: Stage, after: Stage, image: GpuImage, layout: ImageLayout);
     fn signal_after(&mut self, stage: Stage, semaphore: &Self::Semaphore, value: u64);
     fn wait_before(&mut self, stage: Stage, semaphore: &Self::Semaphore, value: u64);
 

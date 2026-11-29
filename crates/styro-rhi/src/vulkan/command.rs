@@ -179,13 +179,6 @@ impl CommandBuffer {
         }
     }
 
-    pub(super) fn flush_layout_transitions(&mut self) {
-        unsafe {
-            self.multiple_layout_transition(&self.layout_transition_queue);
-            self.layout_transition_queue.clear();
-        }
-    }
-
     unsafe fn set_fixed_dynamic_states(&mut self, extent: vk::Extent2D) {
         unsafe {
             let viewports = [vk::Viewport {
@@ -501,54 +494,6 @@ impl CommandRHI for CommandBuffer {
                 .inner
                 .cmd_pipeline_barrier2(self.inner, &dependency_info);
         }
-    }
-
-    fn image_barrier(&mut self, before: Stage, after: Stage, image: GpuImage, layout: ImageLayout) {
-        use vk::AccessFlags2 as vkaf;
-        // TODO: use a hazards flag
-        let src_access_mask = match before {
-            Stage::Host => vkaf::HOST_WRITE,
-            Stage::Transfer | Stage::Copy | Stage::Blit => vkaf::TRANSFER_WRITE,
-            Stage::ColorAttachmentOutput => vkaf::COLOR_ATTACHMENT_WRITE,
-            _ => vkaf::empty(),
-        };
-        // The transition must also make the image visible to the consumer
-        let dst_access_mask = match after {
-            Stage::Transfer | Stage::Copy | Stage::Blit => {
-                vkaf::TRANSFER_READ | vkaf::TRANSFER_WRITE
-            }
-            Stage::VertexShader | Stage::FragmentShader | Stage::ComputeShader => {
-                vkaf::SHADER_SAMPLED_READ | vkaf::SHADER_STORAGE_READ
-            }
-            Stage::AllGraphics | Stage::AllCommands => vkaf::MEMORY_READ | vkaf::MEMORY_WRITE,
-            _ => vkaf::empty(),
-        };
-
-        let heap = self.heap.read().unwrap();
-        let aspect = {
-            let format = heap.get_image(image).desc.format;
-            let mut aspect = vk::ImageAspectFlags::empty();
-            if format.is_depth_format() {
-                aspect |= vk::ImageAspectFlags::DEPTH;
-            }
-            if format.is_stencil_format() {
-                aspect |= vk::ImageAspectFlags::STENCIL;
-            }
-            if aspect.is_empty() {
-                vk::ImageAspectFlags::COLOR
-            } else {
-                aspect
-            }
-        };
-        self.layout_transition_queue.push(
-            layout_barrier(&heap, image, aspect, layout.into())
-                .src_stage_mask(before.into())
-                .src_access_mask(src_access_mask)
-                .dst_stage_mask(after.into())
-                .dst_access_mask(dst_access_mask),
-        );
-        drop(heap);
-        self.flush_layout_transitions();
     }
 
     fn signal_after(&mut self, stage: Stage, semaphore: &Self::Semaphore, value: u64) {

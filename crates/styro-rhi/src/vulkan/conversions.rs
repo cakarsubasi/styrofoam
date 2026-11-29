@@ -215,19 +215,6 @@ impl From<Stage> for vk::PipelineStageFlags2 {
     }
 }
 
-impl From<ImageLayout> for vk::ImageLayout {
-    fn from(value: ImageLayout) -> Self {
-        match value {
-            ImageLayout::Undefined => vk::ImageLayout::UNDEFINED,
-            ImageLayout::General => vk::ImageLayout::GENERAL,
-            ImageLayout::ShaderReadOnlyOptimal => vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL,
-            ImageLayout::TransferSrcOptimal => vk::ImageLayout::TRANSFER_SRC_OPTIMAL,
-            ImageLayout::TransferDstOptimal => vk::ImageLayout::TRANSFER_DST_OPTIMAL,
-            ImageLayout::RenderingLocalRead => vk::ImageLayout::RENDERING_LOCAL_READ,
-        }
-    }
-}
-
 impl From<ColorSpace> for vk::ColorSpaceKHR {
     fn from(value: ColorSpace) -> Self {
         match value {

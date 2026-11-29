@@ -685,7 +685,7 @@ impl DeviceRHI for Device {
 
                 let image = heap.get_image(image);
                 let image_info = [vk::DescriptorImageInfo::default()
-                    .image_layout(image.current_layout.get())
+                    .image_layout(vk::ImageLayout::GENERAL)
                     .image_view(image.view.unwrap())];
 
                 let descriptor_writes = [vk::WriteDescriptorSet::default()

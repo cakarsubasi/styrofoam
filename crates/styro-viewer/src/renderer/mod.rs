@@ -18,7 +18,6 @@ use styro_rhi::GpuImage;
 use styro_rhi::GpuPtr;
 use styro_rhi::ImageDescriptor;
 use styro_rhi::ImageInfo;
-use styro_rhi::ImageLayout;
 use styro_rhi::Memory;
 use styro_rhi::Pipeline;
 use styro_rhi::Queue;
@@ -179,19 +178,6 @@ impl Renderer {
         } else {
             render_data.draw(&self.device, &mut command_buffer, render_target);
         }
-
-        command_buffer.image_barrier(
-            Stage::ColorAttachmentOutput,
-            Stage::Blit,
-            render_target,
-            ImageLayout::General,
-        );
-        command_buffer.image_barrier(
-            Stage::Blit,
-            Stage::BottomOfPipe,
-            swapchain_image,
-            ImageLayout::General,
-        );
 
         command_buffer.copy_image(
             render_target.crop([0, 0, 0], [800, 600, 1]),
@@ -385,17 +371,10 @@ impl TextureRenderData {
     }
 
     fn upload(&self, device: &mut Device, command_buffer: &mut CommandBuffer) {
-        command_buffer.image_barrier(
-            Stage::Host,
-            Stage::Transfer,
-            self.texture,
-            ImageLayout::General,
-        );
         command_buffer.copy_to_image(self.staging_buffer, self.texture.full_region());
     }
 
     fn draw(&self, device: &Device, command_buffer: &mut CommandBuffer, framebuffer: GpuImage) {
-        command_buffer.image_barrier(Stage::Host, Stage::None, self.texture, ImageLayout::General);
         let mut resource_heap = self.resource_heap;
         let image_descriptor = device.get_image_descriptor(self.texture);
         unsafe {
