@@ -233,16 +233,6 @@ pub enum BlendFactor {
     DstAlpha = 8,
     /// `1 . dst0.aaa` `dst0.a`
     OneMinusDstAlpha = 9,
-    // TODO: Need extra API entry for the constant ones. The dual-source blending ones might be a bit niche for now
-    ConstantColor = 10,
-    OneMinusConstantColor = 11,
-    ConstantAlpha = 12,
-    OneMinusConstantAlpha = 13,
-    SrcAlphaSaturate = 14,
-    Src1Color = 15,
-    OneMinusSrc1Color = 16,
-    Src1Alpha = 17,
-    OneMinusSrc1Alpha = 18,
 }
 
 /// Blend state
