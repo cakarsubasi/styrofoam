@@ -94,14 +94,13 @@ fn upload_texture_blocking(
         rhi::Stage::TopOfPipe,
         rhi::Stage::Transfer,
         texture,
-        rhi::ImageLayout::TransferDstOptimal,
+        rhi::ImageLayout::General,
     );
     command_buffer.copy_to_image(staging, texture.full_region());
-    command_buffer.image_barrier(
+    command_buffer.barrier(
         rhi::Stage::Transfer,
         rhi::Stage::FragmentShader,
-        texture,
-        rhi::ImageLayout::ShaderReadOnlyOptimal,
+        rhi::Hazard::None,
     );
     command_buffer.signal_after(rhi::Stage::BottomOfPipe, &upload_semaphore, 1);
     unsafe { queue.submit(&[command_buffer]).unwrap() };

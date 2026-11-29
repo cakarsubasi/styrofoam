@@ -15,7 +15,7 @@ pub use vulkan::command::{CommandBuffer, Pipeline};
 pub use vulkan::conversions::InvalidSampleCount;
 pub use vulkan::device::{Device, ShaderIR};
 pub use vulkan::gpu_ptr::GpuPtr;
-pub use vulkan::image::{GpuImage, GpuImageRegion};
+pub use vulkan::image::{ALL_LAYERS, ALL_MIPS, GpuImage, ImageCopyRegion};
 pub use vulkan::queue::Queue;
 pub use vulkan::semaphore::Semaphore;
 pub use vulkan::swapchain::Swapchain;
@@ -1243,9 +1243,9 @@ pub trait CommandRHI {
     ///
     /// # Valid usage
     /// - `dst_image` must be within the bounds of its image
-    /// - `dst_image.image` must be in the [ImageLayout::TransferDstOptimal] or [ImageLayout::General] layout
+    /// - `dst_image.image` must be in the [ImageLayout::General] layout
     /// - `src_buffer` must be large enough to hold the texels of the region
-    fn copy_to_image(&mut self, src_buffer: Self::GpuPtr, dst_image: GpuImageRegion);
+    fn copy_to_image(&mut self, src_buffer: Self::GpuPtr, dst_image: ImageCopyRegion);
 
     /// Copy the `src_image` region to `dst_buffer`
     ///
@@ -1253,9 +1253,9 @@ pub trait CommandRHI {
     ///
     /// # Valid usage
     /// - `src_image` must be within the bounds of its image
-    /// - `src_image.image` must be in the [ImageLayout::TransferSrcOptimal] or [ImageLayout::General] layout
+    /// - `src_image.image` must be in the [ImageLayout::General] layout
     /// - `dst_buffer` must be large enough to hold the texels of the region
-    fn copy_from_image(&mut self, src_image: GpuImageRegion, dst_buffer: Self::GpuPtr);
+    fn copy_from_image(&mut self, src_image: ImageCopyRegion, dst_buffer: Self::GpuPtr);
 
     /// Copy the `src_image` region to the `dst_image` region
     ///
@@ -1264,12 +1264,12 @@ pub trait CommandRHI {
     ///
     /// # Valid usage
     /// - Both regions must be within the bounds of their images
-    /// - `src_image.image` must be in the [ImageLayout::TransferSrcOptimal] or [ImageLayout::General] layout
-    /// - `dst_image.image` must be in the [ImageLayout::TransferDstOptimal] or [ImageLayout::General] layout
+    /// - Both regions must have the same number of layers
+    /// - Both images must be in the [ImageLayout::General] layout
     /// - If the regions differ in extent or format, both formats must support blitting and linear filtering,
     /// and neither image may be multisampled
     /// - If the regions are of the same image, they must not overlap
-    fn copy_image(&mut self, src_image: GpuImageRegion, dst_image: GpuImageRegion);
+    fn copy_image(&mut self, src_image: ImageCopyRegion, dst_image: ImageCopyRegion);
 
     /// Bind buffers to GPU visible descriptor heap
     ///

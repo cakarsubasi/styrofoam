@@ -272,7 +272,7 @@ impl CommandRHI for CommandBuffer {
         }
     }
 
-    fn copy_to_image(&mut self, src: Self::GpuPtr, dst: GpuImageRegion) {
+    fn copy_to_image(&mut self, src: Self::GpuPtr, dst: ImageCopyRegion) {
         assert!(
             dst.is_within_bounds(),
             "Provided offset and extent are out of bounds for the destination image."
@@ -289,20 +289,20 @@ impl CommandRHI for CommandBuffer {
             .buffer_row_length(0)
             .image_offset(dst.vk_offset())
             .image_extent(dst.vk_extent())
-            .image_subresource(dst.vk_subresource())];
+            .image_subresource(dst.vk_subresource_layers())];
 
         unsafe {
             self.device.inner.cmd_copy_buffer_to_image(
                 self.inner,
                 src_buffer.inner,
                 dst_image.inner,
-                dst_image.current_layout.get(),
+                vk::ImageLayout::GENERAL,
                 &regions,
             );
         }
     }
 
-    fn copy_from_image(&mut self, src: GpuImageRegion, dst: Self::GpuPtr) {
+    fn copy_from_image(&mut self, src: ImageCopyRegion, dst: Self::GpuPtr) {
         assert!(
             src.is_within_bounds(),
             "Provided offset and extent are out of bounds for the source image."
@@ -319,20 +319,20 @@ impl CommandRHI for CommandBuffer {
             .buffer_row_length(0)
             .image_offset(src.vk_offset())
             .image_extent(src.vk_extent())
-            .image_subresource(src.vk_subresource())];
+            .image_subresource(src.vk_subresource_layers())];
 
         unsafe {
             self.device.inner.cmd_copy_image_to_buffer(
                 self.inner,
                 src_image.inner,
-                src_image.current_layout.get(),
+                vk::ImageLayout::GENERAL,
                 dst_buffer.inner,
                 &regions,
             );
         }
     }
 
-    fn copy_image(&mut self, src: GpuImageRegion, dst: GpuImageRegion) {
+    fn copy_image(&mut self, src: ImageCopyRegion, dst: ImageCopyRegion) {
         assert!(
             src.is_within_bounds(),
             "Provided offset and extent are out of bounds for the source image."
@@ -341,10 +341,17 @@ impl CommandRHI for CommandBuffer {
             dst.is_within_bounds(),
             "Provided offset and extent are out of bounds for the destination image."
         );
+        assert_eq!(
+            src.vk_layer_count(),
+            dst.vk_layer_count(),
+            "Source and destination regions must have the same number of layers."
+        );
 
         let heap = self.heap.read().unwrap();
         let src_image = heap.get_image(src.image);
         let dst_image = heap.get_image(dst.image);
+        let src_layout = vk::ImageLayout::GENERAL;
+        let dst_layout = vk::ImageLayout::GENERAL;
 
         // A plain copy is cheaper and is the only option for multisampled and integer images,
         // so only blit when scaling or format conversion is actually required.
@@ -353,34 +360,34 @@ impl CommandRHI for CommandBuffer {
         unsafe {
             if needs_blit {
                 let regions = [vk::ImageBlit::default()
-                    .src_subresource(src.vk_subresource())
+                    .src_subresource(src.vk_subresource_layers())
                     .src_offsets([src.vk_offset(), src.vk_end_offset()])
-                    .dst_subresource(dst.vk_subresource())
+                    .dst_subresource(dst.vk_subresource_layers())
                     .dst_offsets([dst.vk_offset(), dst.vk_end_offset()])];
 
                 self.device.inner.cmd_blit_image(
                     self.inner,
                     src_image.inner,
-                    src_image.current_layout.get(),
+                    src_layout,
                     dst_image.inner,
-                    dst_image.current_layout.get(),
+                    dst_layout,
                     &regions,
                     vk::Filter::LINEAR,
                 );
             } else {
                 let regions = [vk::ImageCopy::default()
-                    .src_subresource(src.vk_subresource())
+                    .src_subresource(src.vk_subresource_layers())
                     .src_offset(src.vk_offset())
-                    .dst_subresource(dst.vk_subresource())
+                    .dst_subresource(dst.vk_subresource_layers())
                     .dst_offset(dst.vk_offset())
                     .extent(src.vk_extent())];
 
                 self.device.inner.cmd_copy_image(
                     self.inner,
                     src_image.inner,
-                    src_image.current_layout.get(),
+                    src_layout,
                     dst_image.inner,
-                    dst_image.current_layout.get(),
+                    dst_layout,
                     &regions,
                 );
             }
@@ -1022,7 +1029,7 @@ impl SwapchainCommandRHI for CommandBuffer {
     }
 }
 
-// TODO: different mip levels and array layers
+/// Transition all mip levels and layers of `image`, since its layout is tracked for the whole image
 pub(super) fn layout_barrier(
     heap: &GpuResources,
     image: GpuImage,
@@ -1039,8 +1046,8 @@ pub(super) fn layout_barrier(
             vk::ImageSubresourceRange::default()
                 .aspect_mask(aspect)
                 .base_mip_level(0)
-                .level_count(1)
+                .level_count(vk::REMAINING_MIP_LEVELS)
                 .base_array_layer(0)
-                .layer_count(1),
+                .layer_count(vk::REMAINING_ARRAY_LAYERS),
         )
 }

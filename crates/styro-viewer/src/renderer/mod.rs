@@ -190,7 +190,7 @@ impl Renderer {
             Stage::Blit,
             Stage::BottomOfPipe,
             swapchain_image,
-            ImageLayout::TransferDstOptimal,
+            ImageLayout::General,
         );
 
         command_buffer.copy_image(
@@ -389,7 +389,7 @@ impl TextureRenderData {
             Stage::Host,
             Stage::Transfer,
             self.texture,
-            ImageLayout::TransferDstOptimal,
+            ImageLayout::General,
         );
         command_buffer.copy_to_image(self.staging_buffer, self.texture.full_region());
     }

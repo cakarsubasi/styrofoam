@@ -248,7 +248,11 @@ impl ApplicationHandler for App {
             };
 
             bindless.write_sampled_image_descriptor(&mut device, 0, texture);
-            bindless.write_sampler_descriptor(&mut device, 0, &rhi::SamplerInfo::default());
+            let sampler = rhi::SamplerInfo {
+                lod_range: [0.0, (texture.info().mip_count - 1) as f32],
+                ..Default::default()
+            };
+            bindless.write_sampler_descriptor(&mut device, 0, &sampler);
 
             let spirv = if use_heaps {
                 include_bytes!(concat!(env!("OUT_DIR"), "/mesh_3d_heap.spv")).as_slice()

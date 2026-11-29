@@ -101,6 +101,32 @@ pub fn create_buffer_with_data(
     buffer
 }
 
+/// Fill every mip level after the first one by repeatedly downscaling the previous level
+///
+/// All levels of `texture` must be in the [rhi::ImageLayout::General] layout with the first level
+/// already written.
+///
+/// The format of `texture` must support blitting with linear filtering.
+fn generate_mipmaps(command_buffer: &mut rhi::CommandBuffer, texture: rhi::GpuImage) {
+    let info = texture.info();
+    let level_region = |level: u32| {
+        let extent = info.dimensions.map(|size| (size >> level).max(1));
+        texture.crop([0, 0, 0], extent).mip_level(level)
+    };
+
+    for level in 1..info.mip_count {
+        // Wait for the previous level to be written before reading from it
+        command_buffer.barrier(
+            rhi::Stage::Transfer,
+            rhi::Stage::Transfer,
+            rhi::Hazard::None,
+        );
+        // The regions differ in size, so this is a linearly filtered blit
+        command_buffer.copy_image(level_region(level - 1), level_region(level));
+    }
+}
+
+/// Create a texture with a full mip chain from the bytes of a png
 pub fn create_texture_blocking(
     device: &mut rhi::Device,
     queue: &mut rhi::Queue,
@@ -112,8 +138,11 @@ pub fn create_texture_blocking(
         .to_rgba8();
     let (width, height) = pixels.dimensions();
 
+    // Halve the largest dimension until it reaches a single texel
+    let mip_count = width.max(height).ilog2() + 1;
     let texture = device.create_image(&rhi::ImageInfo {
         dimensions: [width, height, 1],
+        mip_count,
         format,
         ..Default::default()
     });
@@ -126,9 +155,10 @@ pub fn create_texture_blocking(
         rhi::Stage::TopOfPipe,
         rhi::Stage::Transfer,
         texture,
-        rhi::ImageLayout::TransferDstOptimal,
+        rhi::ImageLayout::General,
     );
     command_buffer.copy_to_image(staging, texture.full_region());
+    generate_mipmaps(&mut command_buffer, texture);
     command_buffer.image_barrier(
         rhi::Stage::Transfer,
         rhi::Stage::FragmentShader,
