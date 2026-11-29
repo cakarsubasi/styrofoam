@@ -22,11 +22,6 @@ use super::swapchain::Swapchain;
 use crate::instance::DeviceCreateInfo;
 use crate::*;
 
-pub struct ShaderIR<'a> {
-    pub bytes: &'a [u32],
-    pub entry: &'a CStr,
-}
-
 pub(super) struct DeviceHandles {
     pub inner: ash::Device,
     pub instance: Instance,
@@ -70,6 +65,7 @@ impl Drop for DeviceHandles {
     }
 }
 
+/// A connection to a logical device
 pub struct Device {
     handles: Arc<DeviceHandles>,
     heap: Arc<RwLock<GpuResources>>,

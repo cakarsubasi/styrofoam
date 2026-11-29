@@ -86,6 +86,7 @@ impl From<LoadOp> for vk::AttachmentLoadOp {
             LoadOp::Load => vk::AttachmentLoadOp::LOAD,
             LoadOp::Clear => vk::AttachmentLoadOp::CLEAR,
             LoadOp::DontCare => vk::AttachmentLoadOp::DONT_CARE,
+            LoadOp::None => vk::AttachmentLoadOp::NONE,
         }
     }
 }
@@ -95,6 +96,7 @@ impl From<StoreOp> for vk::AttachmentStoreOp {
         match value {
             StoreOp::Store => vk::AttachmentStoreOp::STORE,
             StoreOp::DontCare => vk::AttachmentStoreOp::DONT_CARE,
+            StoreOp::None => vk::AttachmentStoreOp::NONE,
         }
     }
 }

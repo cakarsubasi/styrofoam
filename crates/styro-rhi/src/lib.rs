@@ -11,9 +11,11 @@ mod vulkan;
 /// Window system integration
 pub mod window;
 
+use std::ffi::CStr;
+
 pub use vulkan::command::{CommandBuffer, Pipeline};
 pub use vulkan::conversions::InvalidSampleCount;
-pub use vulkan::device::{Device, ShaderIR};
+pub use vulkan::device::Device;
 pub use vulkan::gpu_ptr::GpuPtr;
 pub use vulkan::image::{ALL_LAYERS, ALL_MIPS, GpuImage, ImageCopyRegion};
 pub use vulkan::queue::Queue;
@@ -38,11 +40,36 @@ pub mod traits {
     pub use crate::debug::*;
 }
 
+/// The error type for fallible operations
+///
+/// The RHI attempts to minimize the number of errors that you may wish to care about. However, this list
+/// is likely to grow in the future. Particularly, out of memory errors are currently not reported.
+#[non_exhaustive]
 #[derive(Debug, Clone, Copy)]
 pub enum Error {
+    /// The physical or logical device has been lost
+    ///
+    /// Device loss can happen due to a wide variety of reasons ranging from "the GPU was physically removed
+    /// from the system" to shader timeouts, to descriptor abuse among other implementation specific things.
+    ///
+    /// When device loss occurs, all device derived state should be considered corrupt and the user should
+    /// free all existing handles (including buffers and images) and then recreate the device. Any operation
+    /// after device loss that is not freeing device handles should be considered potentially undefined.
     DeviceLost,
+    /// The surface has been lost
+    ///
+    /// This can happen due to the backing window being killed. In such a scenario, all presentation operations
+    /// are going to fail and the swapchain should be dropped and recreated.
     SurfaceLost,
+    /// The swapchain is out of date or potentially suboptimal for the surface
+    ///
+    /// Returned in some platforms when the surface size changes and presentation from the swapchain is no longer
+    /// possible. [SwapchainRHI::recreate_swapchain] should be called to reconfigure the swapchain.
     SwapchainOutOfDate,
+    /// An error from the backing implementation is reported
+    ///
+    /// This should hopefully not happen, and probably indicates a bug in the RHI. Might still be useful to check
+    /// the [Vulkan documentation](https://docs.vulkan.org/refpages/latest/refpages/source/VkResult.html).
     OtherError(i32),
 }
 
@@ -266,6 +293,12 @@ pub enum LoadOp {
     /// On mobile GPUs with tile based deferred rendering, this can serve as a hint to prevent the GPU
     /// from unnecessarily clearing tile memory saving bandwidth in the process.
     DontCare = 2,
+    /// Image contents are not accessed
+    ///
+    /// This is similar to [LoadOp::DontCare] in that the image contents within the render area are
+    /// "poison", however unlike [LoadOp::DontCare], this does not count as a read operation for
+    /// synchronization.
+    None = 1000400000,
 }
 
 /// Attachment store operation
@@ -277,9 +310,17 @@ pub enum StoreOp {
     Store = 0,
     /// The contents of the image are unspecified
     ///
+    /// This counts as a write operation.
+    ///
     /// On mobile GPUs with tile based deferred rendering, this can serve as a hint to prevent the GPU
     /// from unnecessarily flushing tile memory saving bandwidth in the process.
     DontCare = 1,
+    /// The contents of the image are unchanged
+    ///
+    /// This is similar to [StoreOp::DontCare] but guarantees no writes are actually performed. This is relevant
+    /// for example when you wish to simultaneously do a read or a write to the image which would normally have to
+    /// synchronize with the render pass operation.
+    None = 1000301000,
 }
 
 /// Attachment clear value
@@ -335,7 +376,9 @@ impl Default for Attachment {
     }
 }
 
+/// Rendering information for a dynamic render pass
 ///
+/// See [CommandRHI::begin_rendering].
 #[derive(Debug, Default, Clone, Copy)]
 pub struct RenderingInfo<'a> {
     /// Color output attachments
@@ -347,6 +390,10 @@ pub struct RenderingInfo<'a> {
 }
 
 /// Primitive topology
+///
+/// Specifies how each vertex shader invocation gets interpreted.
+///
+/// See [RasterDescription] and [DeviceRHI::create_graphics_pipeline].
 #[derive(Debug, Clone, Copy)]
 pub enum Topology {
     /// Specifies separate points
@@ -364,6 +411,8 @@ pub enum Topology {
 }
 
 /// Front face and triangle cull mode
+///
+/// See [RasterDescription] and [DeviceRHI::create_graphics_pipeline]
 #[derive(Debug, Clone, Copy)]
 pub enum Cull {
     /// Triangles have a counter-clockwise order, cull the back face
@@ -373,6 +422,8 @@ pub enum Cull {
     /// Cull both faces
     BOTH,
     /// Cull neither face
+    ///
+    /// Note that this implies that the vertex shader will get executed twice per vertex.
     NONE,
 }
 
@@ -391,6 +442,8 @@ pub enum SampleCount {
 }
 
 /// Creation info for a raster based graphics pipeline
+///
+/// See [DeviceRHI::create_graphics_pipeline] and [DeviceRHI::create_meshlet_pipeline].
 #[derive(Debug, Clone, Copy)]
 pub struct RasterDescription<'a> {
     /// Primitive topology used by the pipeline
@@ -430,6 +483,34 @@ impl Default for RasterDescription<'_> {
             blend_state: None,
         }
     }
+}
+
+/// Info for a compiled shader
+///
+/// Pass to [DeviceRHI::create_graphics_pipeline], [DeviceRHI::create_compute_pipeline], and
+/// [DeviceRHI::create_meshlet_pipeline]. The same SPIR-V module compiled from Slang code
+/// can have many entry points which can be referred to with the `entry` field.
+///
+/// ```
+/// let spv = include_bytes!("triangle.spv"));
+/// let text = rhi::read_spv(&mut std::io::Cursor::new(spv)).unwrap();
+/// let vertex_ir = ShaderIR {
+///     bytes: text,
+///     entry: c"vertexMain",
+/// };
+/// ```
+pub struct ShaderIR<'a> {
+    /// A slice of SPIR-V bytes.
+    pub bytes: &'a [u32],
+    /// The shader entry point
+    ///
+    /// Can be specified in slang with the following decoration:
+    /// ```cpp
+    /// [shader("vertex")]
+    /// VertexOutput vertMain(/* snip */)
+    /// ```
+    /// And then simply use the name of the function as the entry.
+    pub entry: &'a CStr,
 }
 
 /// Buffer memory type
@@ -543,7 +624,7 @@ pub enum ImageType {
 
 /// Image creation info
 ///
-/// See [DeviceRHI::create_image]
+/// See [DeviceRHI::create_image].
 #[derive(Debug, Clone, Copy)]
 pub struct ImageInfo {
     /// Dimensionality of the image
@@ -580,6 +661,8 @@ impl Default for ImageInfo {
 }
 
 /// Texture filtering type for an immutable sampler
+///
+/// See [SamplerInfo].
 #[derive(Debug, Clone, Copy, Hash, PartialEq, Eq)]
 pub enum Filter {
     /// Nearest filtering
@@ -593,6 +676,8 @@ pub enum Filter {
 }
 
 /// Mipmap filtering type for an immutable sampler
+///
+/// See [SamplerInfo].
 #[derive(Debug, Clone, Copy, Hash, PartialEq, Eq)]
 pub enum MipmapMode {
     /// Nearest filtering
@@ -607,7 +692,9 @@ pub enum MipmapMode {
 
 /// Addressing mode for an immutable sampler
 ///
-/// Determines what wrapping operations will be used when sampling outside the image bounds
+/// Determines what wrapping operations will be used when sampling outside the image bounds.
+///
+/// See [SamplerInfo].
 #[derive(Debug, Clone, Copy, Default, Hash, PartialEq, Eq)]
 pub enum SamplerAddressMode {
     /// Image will repeat
@@ -719,6 +806,7 @@ type UVec3 = [u32; 3];
 /// and things are only made `VK_SHARING_MODE_CONCURRENT` when this is needed. I will almost certainly never expose
 /// queue ownership transfers.
 pub enum QueueType {
+    /// A queue that supports graphics, compute, and copy operations.
     Graphics, // Graphics, Compute, and Copy
               // Multiple queues require handling queue ownership, so there is no point
               // until I figure that out
@@ -911,8 +999,6 @@ pub trait DeviceRHI {
 
     /// Acquire a submission queue and allocate command buffers
     ///
-    /// A queue is where
-    ///
     /// Multiple queues are currently unsupported.
     ///
     /// # Valid usage
@@ -954,12 +1040,20 @@ pub trait DeviceRHI {
     ///
     /// # Safety
     /// - Parsing user input is inherently unsafe. `compute_ir.bytes` must be valid SPIR-V.
+    ///
+    /// # Valid usage
+    /// - `compute_ir.entry_point` must be an entry point to a compute shader.
     unsafe fn create_compute_pipeline(&mut self, compute_ir: &ShaderIR) -> Self::Pipeline;
 
     /// Create a graphics pipeline
     ///
     /// # Safety
     /// - Parsing user input is inherently unsafe. `vertex_ir.bytes`, and `fragment_ir.bytes` must be valid SPIR-V.
+    ///
+    /// # Valid usage
+    /// - `vertex_ir.entry_point` must be an entry point to a vertex shader.
+    /// - `fragment_ir.entry_point` must be an entry point to a fragment shader.
+    ///
     unsafe fn create_graphics_pipeline(
         &mut self,
         vertex_ir: &ShaderIR,
@@ -972,6 +1066,11 @@ pub trait DeviceRHI {
     /// # Safety
     /// - Parsing user input is inherently unsafe. `task_ir.bytes`, `meshlet_ir.bytes`, and `fragment_ir.bytes` must be
     /// valid SPIR-V.
+    ///
+    /// # Valid usage
+    /// - if `task_ir is not None, `task_ir.entry_point` must be an entry point to a task shader.
+    /// - `meshlet_ir.entry_point` must be an entry point to a mesh shader.
+    /// - `fragment_ir.entry_point` must be an entry point to a fragment shader.
     unsafe fn create_meshlet_pipeline(
         &mut self,
         task_ir: Option<&ShaderIR>,
@@ -1128,7 +1227,12 @@ pub enum Stage {
     MeshShader,
 }
 
-// TODO
+/// Pipeline hazard
+///
+/// By default, calls to [CommandRHI::barrier] automatically make memory visible and available based on usage.
+/// However, in certain scenarios, the correct access flags cannot be inferred just based on pipeline stages.
+///
+///
 pub enum Hazard {
     None,
     /// Indirect dispatch/draw buffer write-read hazard
@@ -1143,30 +1247,34 @@ pub enum Hazard {
     DescriptorHeap,
     /// Flush all caches
     ///
-    /// You should probably never use this, but it might be useful to investigate sync issues.
+    /// You should probably never use this, but it might be useful to check if the RHI has potential sync bugs.
     AllAccesses,
 }
 
 pub type PushData<'a> = &'a [u8];
 
 /// Structure for indirect drawing
+///
+/// You will most likely write to a buffer like this from within a shader.
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
 pub struct CommandDrawIndexedInstancedIndirect {
-    index_count: u32,
-    instance_count: u32,
-    first_index: u32,
-    vertex_offset: i32,
-    first_instance: u32,
+    pub index_count: u32,
+    pub instance_count: u32,
+    pub first_index: u32,
+    pub vertex_offset: i32,
+    pub first_instance: u32,
 }
 
 /// Structure for indirect dispatch
+///
+/// You will most likely write to a buffer like this from within a shader.
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
 pub struct CommandDispatchIndirect {
-    x: u32,
-    y: u32,
-    z: u32,
+    pub x: u32,
+    pub y: u32,
+    pub z: u32,
 }
 
 /// Command buffer level functionality
@@ -1230,7 +1338,7 @@ pub trait CommandRHI {
     ///
     /// If the arguments are not null, they will be bound to the respective descriptor heaps on the device.
     /// Subsequent compute and rendering commands are then able to use direct indices to the respective
-    /// heap to fetch the respective resource. The resources must be previous
+    /// heap to fetch the respective resource.
     ///
     /// # Valid usage
     /// - `descriptor_heap` feature must be enabled.
@@ -1255,9 +1363,27 @@ pub trait CommandRHI {
     /// ```
     fn barrier(&mut self, before: Stage, after: Stage, hazards: Hazard);
 
+    /// Signal a semaphore after ALL commands of a stage of the current command buffer
+    ///
+    /// This can be used to synchronize with the host or with a different command buffer.
+    ///
+    /// Note that this operation cannot be used to synchronize between operations within the same command buffer.
+    /// So, the position of this within a command buffer recording is not meaningful. However, this limitation
+    /// might be lited in the future. For synchronizing operations within the current command buffer, use [CommandRHI::barrier].
     fn signal_after(&mut self, stage: Stage, semaphore: &Self::Semaphore, value: u64);
+
+    /// Wait on a semaphore before ANY commands of a stage of the current command buffer.
+    ///
+    /// This can be used to synchronize with the host or with a different command buffer.
+    ///
+    /// Note that this operation cannot be used to synchronize between operations within the same command buffer.
+    /// So the position of this within a command buffer recording is not meaningful. However, this limitation
+    /// might be lited in the future. For synchronizing operations within the current command buffer, use [CommandRHI::barrier].
     fn wait_before(&mut self, stage: Stage, semaphore: &Self::Semaphore, value: u64);
 
+    /// Set the active pipeline
+    ///
+    /// The active pipeline becomes the target of subsequent draw and dispatch commands.
     fn set_pipeline(&mut self, pipeline: &Self::Pipeline);
 
     /// Dynamically set depth-stencil state
@@ -1265,39 +1391,60 @@ pub trait CommandRHI {
     /// Pass `None` to disable depth and stencil tests, and `Some` to enable them with the provided parameters.
     ///
     /// # Valid Usage:
-    /// - `self` must be in render pass scope.
+    /// - `self` must be in a render pass scope.
     fn set_depth_stencil_state(&mut self, state: Option<&DepthStencilInfo>);
 
     /// Dynamically set blend state
     ///
     /// # Valid usage
-    /// - Device must be created with `dynamic_blend_state` enabled. See [crate::DeviceFeatures]
+    /// - Device must be created with `dynamic_blend_state` enabled. See [crate::DeviceFeatures].
+    /// - `self` must be in a render pass scope.
     fn set_blend_state(&mut self, state: Option<&BlendInfo>);
 
     /// Dispatch compute work items
+    ///
+    /// # Valid usage
+    /// - A compute pipeline must have bound using a previous call to [CommandRHI::set_pipeline].
     fn dispatch(&mut self, data: PushData, dimensions: UVec3);
 
     /// Dispatch compute work items using indirect parameters
+    ///
+    /// # Valid usage
+    /// - A compute pipeline must have bound using a previous call to [CommandRHI::set_pipeline].
     fn dispatch_indirect(&mut self, data: PushData, indirect_buffer: Self::GpuPtr);
 
     /// Enter a render pass scope
+    ///
+    /// # Valid usage
+    /// - `self` must NOT be in a render pass scope.
     fn begin_rendering(&mut self, desc: &RenderingInfo);
 
     /// Exit a render pass scope
+    ///
+    /// # Valid usage
+    /// `self` must be in a render pass scope.
     fn end_rendering(&mut self);
 
     /// Draw primitives
     ///
     /// # Valid usage
-    /// - `self` must be in render pass scope
-    /// - A graphics pipeline must have been bound using a call to [DeviceRHI::set_pipeline]
-    /// - `data` must not exceed 256 bytes
+    /// - `self` must be in a render pass scope.
+    /// - A graphics pipeline must have been bound using a previous call to [CommandRHI::set_pipeline].
+    /// - `data` must not exceed 256 bytes.
     fn draw(&mut self, data: PushData, indices: u32, instances: u32);
 
     /// Draw primitives using an index buffer
+    ///
+    /// # Valid usage
+    /// - `self` must be in a render pass scope.
+    /// - A graphics pipeline must have been bound using a previous call to [CommandRHI::set_pipeline].
     fn draw_indexed(&mut self, data: PushData, indices: Self::GpuPtr, instances: u32);
 
     /// Draw primitives using indirect parameters and an index buffer
+    ///
+    /// # Valid usage
+    /// - `self` must be in a render pass scope.
+    /// - A graphics pipeline must have been bound using a previous call to [CommandRHI::set_pipeline].
     fn draw_indexed_indirect(
         &mut self,
         data: PushData,
@@ -1306,8 +1453,16 @@ pub trait CommandRHI {
     );
 
     /// Draw mesh task work items
+    ///
+    /// # Valid usage
+    /// - `self` must be in a render pass scope.
+    /// - A meshlet pipeline must have been bound using a previous call to [CommandRHI::set_pipeline].
     fn draw_meshlets(&mut self, data: PushData, dimension: UVec3);
 
     /// Draw mesh task work items using indirect parameters
+    ///
+    /// # Valid usage
+    /// - `self` must be in a render pass scope.
+    /// - A meshlet pipeline must have been bound using a previous call to [CommandRHI::set_pipeline].
     fn draw_meshlets_indirect(&mut self, data: PushData, dim_data: Self::GpuPtr);
 }

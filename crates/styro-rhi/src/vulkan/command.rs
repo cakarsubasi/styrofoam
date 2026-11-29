@@ -31,6 +31,9 @@ impl PipelineType {
     }
 }
 
+/// Pipeline state object
+///
+/// A pipeline is effectively a program that can run on a GPU.
 pub struct Pipeline {
     pub(super) device: Arc<DeviceHandles>,
     pub(super) inner: vk::Pipeline,
@@ -63,6 +66,9 @@ pub(super) struct RenderPassState {
     stencil_test: bool,
 }
 
+/// Handle to a command buffer
+///
+/// Command buffers are objects which commands can be recorded to and later submitted to a queue.
 pub struct CommandBuffer {
     // Handles
     pub(super) device: Arc<DeviceHandles>,
