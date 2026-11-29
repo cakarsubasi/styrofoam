@@ -7,6 +7,7 @@ use std::sync::atomic::Ordering;
 
 use ash::VkResult;
 use ash::vk;
+use ash::vk::TaggedStructure as _;
 use vk_mem::Alloc;
 
 use super::device::DeviceHandles;
@@ -19,6 +20,24 @@ pub(super) struct GpuResources {
     pub(super) images: HashMap<u64, Image>,
     device: Arc<DeviceHandles>,
     sampler_cache: RwLock<HashMap<SamplerInfo, vk::Sampler>>,
+    pub(super) image_initializer: ImageInitializer,
+}
+
+/// Tracks images that still have to be transitioned from the undefined to the general layout
+///
+/// Images created between two submissions belong to the same generation. The next submission initializes them
+/// in a batch of its own that signals `semaphore` with the generation, and every submission waits for the latest
+/// signaled generation. Hence an image is always initialized before any submitted work can access it. The generation
+/// is then incremented.
+pub(super) struct ImageInitializer {
+    /// Generation assigned to newly created images
+    ///
+    /// Only advances when a submission initializes images, so `generation - 1` is the last signaled value.
+    pub generation: u64,
+    /// Handles of the images of the current generation (i.e., uninit images)
+    pub pending: Vec<u64>,
+    /// Timeline semaphore signaled with a generation once its images are initialized
+    pub semaphore: vk::Semaphore,
 }
 
 unsafe impl Send for GpuResources {}
@@ -26,12 +45,25 @@ unsafe impl Sync for GpuResources {}
 
 impl GpuResources {
     pub fn new(device: Arc<DeviceHandles>) -> VkResult<Self> {
+        let semaphore = unsafe {
+            let mut type_info = vk::SemaphoreTypeCreateInfo::default()
+                .semaphore_type(vk::SemaphoreType::TIMELINE)
+                .initial_value(0);
+            let create_info = vk::SemaphoreCreateInfo::default().push(&mut type_info);
+            device.inner.create_semaphore(&create_info, None)?
+        };
+
         Ok(Self {
             handle_counter: AtomicU64::new(1),
             device,
             buffers: HashMap::new(),
             images: HashMap::new(),
             sampler_cache: RwLock::new(HashMap::new()),
+            image_initializer: ImageInitializer {
+                generation: 1,
+                pending: Vec::new(),
+                semaphore,
+            },
         })
     }
 
@@ -158,8 +190,46 @@ impl GpuResources {
     }
 
     pub(super) fn create_image(&mut self, desc: &ImageInfo) -> GpuImage {
-        let image = Image::new(Arc::clone(&self.device), desc);
-        self.insert_image(image)
+        let image = Image::new(
+            Arc::clone(&self.device),
+            desc,
+            self.image_initializer.generation,
+        );
+        let image = self.insert_image(image);
+        self.image_initializer.pending.push(image.handle);
+        image
+    }
+
+    /// Take the images of the current generation and advance to the next one
+    ///
+    /// Returns the generation value to signal once the images are initialized, or `None` if there are
+    /// no images to initialize, in which case the generation stays the same.
+    pub(super) fn take_pending_images(
+        &mut self,
+    ) -> Option<(u64, Vec<(vk::Image, vk::ImageAspectFlags)>)> {
+        // No images to init
+        if self.image_initializer.pending.is_empty() {
+            return None;
+        }
+
+        let generation = self.image_initializer.generation;
+        self.image_initializer.generation += 1;
+
+        let pending = std::mem::take(&mut self.image_initializer.pending);
+        let images = pending
+            .into_iter()
+            .map(|handle| {
+                let image = &self.images[&handle];
+                debug_assert_eq!(image.generation, generation);
+                (image.inner, aspect_mask(image.desc.format))
+            })
+            .collect();
+        Some((generation, images))
+    }
+
+    /// Value of the image initialization semaphore after all initializations submitted so far
+    pub(super) fn last_init_generation(&self) -> u64 {
+        self.image_initializer.generation - 1
     }
 
     pub(super) fn insert_image(&mut self, image: Image) -> GpuImage {
@@ -178,11 +248,18 @@ impl GpuResources {
     }
 
     pub(super) fn free_image(&mut self, image: GpuImage) {
-        match self.images.remove(&image.handle) {
+        let handle = image.handle;
+        match self.images.remove(&handle) {
             Some(image) if image.is_swapchain_image() => {
                 panic!("Swapchain images should not be passed to destroy_image()")
             }
-            Some(image) => image.free_resources(&self.device),
+            Some(image) => {
+                // An image destroyed before its first submission no longer needs to be initialized
+                if image.generation == self.image_initializer.generation {
+                    self.image_initializer.pending.retain(|&h| h != handle);
+                }
+                image.free_resources(&self.device)
+            }
             None => panic!("Double free."),
         }
     }
@@ -215,6 +292,10 @@ impl Drop for GpuResources {
             for (_, sampler) in self.sampler_cache.write().unwrap().drain() {
                 self.device.inner.destroy_sampler(sampler, None);
             }
+
+            self.device
+                .inner
+                .destroy_semaphore(self.image_initializer.semaphore, None);
         }
     }
 }
@@ -391,13 +472,34 @@ pub(super) struct Image {
     pub inner: vk::Image,
     pub view: Option<vk::ImageView>,
     pub desc: ImageInfo,
-    pub current_layout: Cell<vk::ImageLayout>,
     pub data: ImageData,
+    /// Generation of the submission that transitions the image from the undefined to the general layout
+    ///
+    /// Swapchain images are transitioned every frame instead and use 0.
+    pub generation: u64,
+}
+
+/// Every aspect of an image with the given format
+pub(super) fn aspect_mask(format: Format) -> vk::ImageAspectFlags {
+    let mut aspect = vk::ImageAspectFlags::empty();
+    if format.is_depth_format() {
+        aspect |= vk::ImageAspectFlags::DEPTH;
+    }
+    if format.is_stencil_format() {
+        aspect |= vk::ImageAspectFlags::STENCIL;
+    }
+    if aspect.is_empty() {
+        vk::ImageAspectFlags::COLOR
+    } else {
+        aspect
+    }
 }
 
 impl Image {
-    // Create a 2D Image with the given extent
-    pub fn new(device: Arc<DeviceHandles>, description: &ImageInfo) -> Self {
+    /// Create an image with the given description
+    ///
+    /// The image starts in the undefined layout and must be initialized by the submission of `generation`.
+    pub fn new(device: Arc<DeviceHandles>, description: &ImageInfo, generation: u64) -> Self {
         unsafe {
             let layout = vk::ImageLayout::UNDEFINED;
             let features = device.format_features.get(&description.format).unwrap();
@@ -440,18 +542,10 @@ impl Image {
                 .unwrap();
 
             // Attachments always need a view. Without descriptor heaps, basically everything needs a view.
+            // We don't know what will be used as an attachment, so we just eagerly create a view, but it
+            // is also possible to create them lazily.
             let view = {
-                let is_depth_attachment = description.format.is_depth_format();
-                let is_stencil_attachment = description.format.is_stencil_format();
-                let image_aspect_flags = if is_depth_attachment && is_stencil_attachment {
-                    vk::ImageAspectFlags::DEPTH | vk::ImageAspectFlags::STENCIL
-                } else if is_depth_attachment {
-                    vk::ImageAspectFlags::DEPTH
-                } else if is_stencil_attachment {
-                    vk::ImageAspectFlags::STENCIL
-                } else {
-                    vk::ImageAspectFlags::COLOR
-                };
+                let image_aspect_flags = aspect_mask(description.format);
 
                 Some(
                     device
@@ -479,8 +573,8 @@ impl Image {
                 inner: image,
                 view,
                 desc: description.clone(),
-                current_layout: Cell::new(layout),
                 data: ImageData::Allocated(data),
+                generation,
             }
         }
     }

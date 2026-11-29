@@ -409,12 +409,13 @@ impl Swapchain {
                             format: self.info.format,
                             usage: ImageUsage::General,
                         },
-                        current_layout: Cell::new(vk::ImageLayout::UNDEFINED),
                         data: ImageData::Swapchain(super::gpu_resources::SwapchainImageData {
                             idx: idx as u32,
                             submit_wait: Cell::new(vk::Semaphore::null()),
                             submit_signal_present_wait: Cell::new(vk::Semaphore::null()),
                         }),
+                        // Transitioned in begin_presenting every frame instead
+                        generation: 0,
                     })
                 })
                 .collect::<VkResult<Vec<Image>>>()?;

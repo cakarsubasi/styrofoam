@@ -72,7 +72,6 @@ pub struct CommandBuffer {
     // Subpass state
     pub(super) wait: Vec<SemaphoreInfo>,
     pub(super) signal: Vec<SemaphoreInfo>,
-    pub(super) layout_transition_queue: Vec<vk::ImageMemoryBarrier2<'static>>,
     // Presentation state
     pub(super) presentation: Option<GpuImage>,
     // Render pass state
@@ -645,21 +644,8 @@ impl CommandRHI for CommandBuffer {
                     let image = heap.get_image(target.image);
                     let image_view = image.view.unwrap();
 
-                    self.layout_transition_queue.push(
-                        layout_barrier(
-                            &heap,
-                            target.image,
-                            vk::ImageAspectFlags::COLOR,
-                            vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL,
-                        )
-                        .src_stage_mask(vk::PipelineStageFlags2::COLOR_ATTACHMENT_OUTPUT)
-                        .src_access_mask(vk::AccessFlags2::empty())
-                        .dst_stage_mask(vk::PipelineStageFlags2::COLOR_ATTACHMENT_OUTPUT)
-                        .dst_access_mask(vk::AccessFlags2::COLOR_ATTACHMENT_WRITE),
-                    );
-
                     let info = vk::RenderingAttachmentInfo::default()
-                        .image_layout(vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL)
+                        .image_layout(vk::ImageLayout::GENERAL)
                         .load_op(target.load_op.into())
                         .store_op(target.store_op.into())
                         .clear_value(target.clear_value.into())
@@ -670,18 +656,6 @@ impl CommandRHI for CommandBuffer {
                     } else {
                         let resolve_image = heap.get_image(target.resolve);
                         let resolve_view = resolve_image.view;
-                        self.layout_transition_queue.push(
-                            layout_barrier(
-                                &heap,
-                                target.resolve,
-                                vk::ImageAspectFlags::COLOR,
-                                vk::ImageLayout::GENERAL,
-                            )
-                            .src_stage_mask(vk::PipelineStageFlags2::COLOR_ATTACHMENT_OUTPUT)
-                            .src_access_mask(vk::AccessFlags2::empty())
-                            .dst_stage_mask(vk::PipelineStageFlags2::COLOR_ATTACHMENT_OUTPUT)
-                            .dst_access_mask(vk::AccessFlags2::COLOR_ATTACHMENT_WRITE),
-                        );
                         info.resolve_image_layout(vk::ImageLayout::GENERAL)
                             .resolve_image_view(resolve_view.unwrap())
                             .resolve_mode(vk::ResolveModeFlags::AVERAGE)
@@ -689,8 +663,8 @@ impl CommandRHI for CommandBuffer {
                 })
                 .collect();
 
-            // A combined depth/stencil image used for both attachments needs a single transition
-            // covering both aspects and a layout that is the same for both attachment infos.
+            // A combined depth/stencil image used for both attachments must use the same view for both
+            // attachment infos.
             let combined_depth_stencil = match (&desc.depth_attachment, &desc.stencil_attachment) {
                 (Some(depth), Some(stencil)) => depth.image.handle == stencil.image.handle,
                 _ => false,
@@ -702,28 +676,9 @@ impl CommandRHI for CommandBuffer {
                 let heap = self.heap.read().unwrap();
                 let view = heap.get_image(depth.image).view.unwrap();
 
-                self.layout_transition_queue.push(
-                    layout_barrier(
-                        &heap,
-                        depth.image,
-                        vk::ImageAspectFlags::DEPTH | vk::ImageAspectFlags::STENCIL,
-                        vk::ImageLayout::DEPTH_STENCIL_ATTACHMENT_OPTIMAL,
-                    )
-                    .src_stage_mask(vk::PipelineStageFlags2::LATE_FRAGMENT_TESTS)
-                    .src_access_mask(vk::AccessFlags2::empty())
-                    .dst_stage_mask(
-                        vk::PipelineStageFlags2::EARLY_FRAGMENT_TESTS
-                            | vk::PipelineStageFlags2::LATE_FRAGMENT_TESTS,
-                    )
-                    .dst_access_mask(
-                        vk::AccessFlags2::DEPTH_STENCIL_ATTACHMENT_READ
-                            | vk::AccessFlags2::DEPTH_STENCIL_ATTACHMENT_WRITE,
-                    ),
-                );
-
                 let attachment = |target: &Attachment| {
                     vk::RenderingAttachmentInfo::default()
-                        .image_layout(vk::ImageLayout::DEPTH_STENCIL_ATTACHMENT_OPTIMAL)
+                        .image_layout(vk::ImageLayout::GENERAL)
                         .load_op(target.load_op.into())
                         .store_op(target.store_op.into())
                         .clear_value(target.clear_value.into())
@@ -734,24 +689,8 @@ impl CommandRHI for CommandBuffer {
                 let depth_attachment = if let Some(ref target) = desc.depth_attachment {
                     let heap = self.heap.read().unwrap();
                     let image = heap.get_image(target.image);
-
-                    self.layout_transition_queue.push(
-                        layout_barrier(
-                            &heap,
-                            target.image,
-                            vk::ImageAspectFlags::DEPTH,
-                            vk::ImageLayout::DEPTH_ATTACHMENT_OPTIMAL,
-                        )
-                        .src_stage_mask(vk::PipelineStageFlags2::empty())
-                        .src_access_mask(vk::AccessFlags2::empty())
-                        .dst_stage_mask(vk::PipelineStageFlags2::EARLY_FRAGMENT_TESTS)
-                        .dst_access_mask(
-                            vk::AccessFlags2::DEPTH_STENCIL_ATTACHMENT_READ
-                                | vk::AccessFlags2::DEPTH_STENCIL_ATTACHMENT_WRITE,
-                        ),
-                    );
                     vk::RenderingAttachmentInfo::default()
-                        .image_layout(vk::ImageLayout::DEPTH_ATTACHMENT_OPTIMAL)
+                        .image_layout(vk::ImageLayout::GENERAL)
                         .load_op(target.load_op.into())
                         .store_op(target.store_op.into())
                         .clear_value(target.clear_value.into())
@@ -762,20 +701,8 @@ impl CommandRHI for CommandBuffer {
                 let stencil_attachment = if let Some(ref target) = desc.stencil_attachment {
                     let heap = self.heap.read().unwrap();
                     let image = heap.get_image(target.image);
-                    self.layout_transition_queue.push(
-                        layout_barrier(
-                            &heap,
-                            target.image,
-                            vk::ImageAspectFlags::STENCIL,
-                            vk::ImageLayout::STENCIL_ATTACHMENT_OPTIMAL,
-                        )
-                        .src_stage_mask(vk::PipelineStageFlags2::LATE_FRAGMENT_TESTS)
-                        .src_access_mask(vk::AccessFlags2::empty())
-                        .dst_stage_mask(vk::PipelineStageFlags2::COLOR_ATTACHMENT_OUTPUT)
-                        .dst_access_mask(vk::AccessFlags2::DEPTH_STENCIL_ATTACHMENT_WRITE),
-                    );
                     vk::RenderingAttachmentInfo::default()
-                        .image_layout(vk::ImageLayout::STENCIL_ATTACHMENT_OPTIMAL)
+                        .image_layout(vk::ImageLayout::GENERAL)
                         .load_op(target.load_op.into())
                         .store_op(target.store_op.into())
                         .clear_value(target.clear_value.into())
@@ -802,9 +729,6 @@ impl CommandRHI for CommandBuffer {
                     offset: vk::Offset2D::default(),
                     extent,
                 });
-
-            self.multiple_layout_transition(&self.layout_transition_queue);
-            self.layout_transition_queue.clear();
 
             self.device
                 .inner
@@ -970,29 +894,32 @@ impl SwapchainCommandRHI for CommandBuffer {
                 });
             }
         }
+
+        // The contents of an acquired image are discarded. The source stage chains with the acquire semaphore
+        // wait above and the destination covers any later use, not only attachment writes.
+        let heap: &GpuResources = &heap;
+        let aspect = vk::ImageAspectFlags::COLOR;
+        let old_layout = vk::ImageLayout::UNDEFINED;
+        let new_layout = vk::ImageLayout::GENERAL;
+        let image = heap.get_image(swapchain_image);
+        let barrier = vk::ImageMemoryBarrier2::default()
+            .src_stage_mask(vk::PipelineStageFlags2::COLOR_ATTACHMENT_OUTPUT)
+            .src_access_mask(vk::AccessFlags2::NONE)
+            .dst_stage_mask(vk::PipelineStageFlags2::ALL_COMMANDS)
+            .dst_access_mask(vk::AccessFlags2::MEMORY_READ | vk::AccessFlags2::MEMORY_WRITE)
+            .old_layout(old_layout)
+            .new_layout(new_layout)
+            .image(image.inner)
+            .subresource_range(
+                vk::ImageSubresourceRange::default()
+                    .aspect_mask(aspect)
+                    .base_mip_level(0)
+                    .level_count(vk::REMAINING_MIP_LEVELS)
+                    .base_array_layer(0)
+                    .layer_count(vk::REMAINING_ARRAY_LAYERS),
+            );
+        unsafe { self.multiple_layout_transition(&[barrier]) };
+
         self.presentation = Some(swapchain_image);
     }
-}
-
-/// Transition all mip levels and layers of `image`, since its layout is tracked for the whole image
-pub(super) fn layout_barrier(
-    heap: &GpuResources,
-    image: GpuImage,
-    aspect: vk::ImageAspectFlags,
-    new_layout: vk::ImageLayout,
-) -> vk::ImageMemoryBarrier2<'static> {
-    let image = heap.get_image(image);
-    let old_layout = image.current_layout.replace(new_layout);
-    vk::ImageMemoryBarrier2::default()
-        .old_layout(old_layout)
-        .new_layout(new_layout)
-        .image(image.inner)
-        .subresource_range(
-            vk::ImageSubresourceRange::default()
-                .aspect_mask(aspect)
-                .base_mip_level(0)
-                .level_count(vk::REMAINING_MIP_LEVELS)
-                .base_array_layer(0)
-                .layer_count(vk::REMAINING_ARRAY_LAYERS),
-        )
 }

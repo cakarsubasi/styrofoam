@@ -7,7 +7,6 @@ use std::sync::atomic::Ordering;
 use ash::vk;
 
 use super::command::CommandBuffer;
-use super::command::layout_barrier;
 use super::device::DeviceHandles;
 use super::gpu_resources::GpuResources;
 
@@ -16,6 +15,8 @@ use crate::*;
 struct CommandPool {
     command_pool: vk::CommandPool,
     command_buffers: Vec<vk::CommandBuffer>,
+    /// Used for image initialization. Might also consider having separate command pools, but this is good enough
+    init_command_buffer: vk::CommandBuffer,
     used: AtomicI32,
 }
 
@@ -31,13 +32,15 @@ impl CommandPool {
                 .unwrap();
 
             let allocate_info = vk::CommandBufferAllocateInfo::default()
-                .command_buffer_count(command_buffer_count)
+                .command_buffer_count(command_buffer_count + 1)
                 .command_pool(command_pool);
 
-            let command_buffers = device.allocate_command_buffers(&allocate_info).unwrap();
+            let mut command_buffers = device.allocate_command_buffers(&allocate_info).unwrap();
+            let init_command_buffer = command_buffers.pop().unwrap();
             Self {
                 command_pool,
                 command_buffers,
+                init_command_buffer,
                 used: AtomicI32::new(0),
             }
         }
@@ -202,16 +205,59 @@ impl Queue {
                         .value(info.value)
                 })
                 .collect();
-            let submits = [vk::SubmitInfo2::default()
-                .command_buffer_infos(&submit_info)
-                .signal_semaphore_infos(&signal_semaphores)
-                .wait_semaphore_infos(&wait_semaphores)];
+
+            let heap = self.heap.upgrade().unwrap();
+            // Held until the work is submitted, so initialization signals reach the queue in increasing order
+            let mut heap = heap.write().unwrap();
+            let init_semaphore = heap.image_initializer.semaphore;
+            let init_command_buffer =
+                self.queue.command_pools[command_pool_idx as usize].init_command_buffer;
+
+            let init = heap.take_pending_images();
+            if let Some((_, images)) = &init {
+                record_image_initialization(&device.inner, init_command_buffer, images);
+            }
+            let init_submit_info =
+                [vk::CommandBufferSubmitInfo::default().command_buffer(init_command_buffer)];
+            let init_signal = [vk::SemaphoreSubmitInfo::default()
+                .semaphore(init_semaphore)
+                .value(init.as_ref().map_or(0, |(generation, _)| *generation))
+                .stage_mask(vk::PipelineStageFlags2::ALL_COMMANDS)];
+
+            // Wait for the latest generation, which covers every image created before this submission. The wait
+            // does not depend on the work being submitted, so users cannot order around it with their own semaphores.
+            let mut wait_semaphores = wait_semaphores;
+            let init_generation = heap.last_init_generation();
+            if init_generation > 0 {
+                wait_semaphores.push(
+                    vk::SemaphoreSubmitInfo::default()
+                        .semaphore(init_semaphore)
+                        .value(init_generation)
+                        .stage_mask(vk::PipelineStageFlags2::ALL_COMMANDS),
+                );
+            }
+
+            let mut submits = Vec::with_capacity(2);
+            if init.is_some() {
+                submits.push(
+                    vk::SubmitInfo2::default()
+                        .command_buffer_infos(&init_submit_info)
+                        .signal_semaphore_infos(&init_signal),
+                );
+            }
+            submits.push(
+                vk::SubmitInfo2::default()
+                    .command_buffer_infos(&submit_info)
+                    .signal_semaphore_infos(&signal_semaphores)
+                    .wait_semaphore_infos(&wait_semaphores),
+            );
             // Good opportunity to handle device loss
             let queue = &mut self.queue; // .upgrade().unwrap();
             device
                 .inner
                 .queue_submit2(queue.queue, &submits, vk::Fence::null())
                 .unwrap();
+            drop(heap);
 
             // Store -1 to indicate command pool requires resetting
             queue.command_pools[command_pool_idx as usize]
@@ -277,7 +323,6 @@ impl QueueRHI for Queue {
                 command_pool_idx: command_pool,
                 signal: vec![],
                 wait: vec![],
-                layout_transition_queue: vec![],
                 presentation: None,
                 render_pass_state: None,
             }
@@ -288,19 +333,23 @@ impl QueueRHI for Queue {
         for cb in command_buffers {
             if let Some(swapchain_image) = cb.presentation {
                 unsafe {
-                    let barrier = {
-                        let heap = cb.heap.read().unwrap();
-                        layout_barrier(
-                            &heap,
-                            swapchain_image,
-                            vk::ImageAspectFlags::COLOR,
-                            vk::ImageLayout::PRESENT_SRC_KHR,
-                        )
-                        .src_stage_mask(vk::PipelineStageFlags2::COLOR_ATTACHMENT_OUTPUT)
-                        .src_access_mask(vk::AccessFlags2::COLOR_ATTACHMENT_WRITE)
+                    let heap = &cb.heap.read().unwrap();
+                    let barrier = vk::ImageMemoryBarrier2::default()
+                        .src_stage_mask(vk::PipelineStageFlags2::ALL_COMMANDS)
+                        .src_access_mask(vk::AccessFlags2::MEMORY_WRITE)
                         .dst_stage_mask(vk::PipelineStageFlags2::BOTTOM_OF_PIPE)
                         .dst_access_mask(vk::AccessFlags2::empty())
-                    };
+                        .old_layout(vk::ImageLayout::GENERAL)
+                        .new_layout(vk::ImageLayout::PRESENT_SRC_KHR)
+                        .image(heap.get_image(swapchain_image).inner)
+                        .subresource_range(
+                            vk::ImageSubresourceRange::default()
+                                .aspect_mask(vk::ImageAspectFlags::COLOR)
+                                .base_mip_level(0)
+                                .level_count(vk::REMAINING_MIP_LEVELS)
+                                .base_array_layer(0)
+                                .layer_count(vk::REMAINING_ARRAY_LAYERS),
+                        );
                     cb.multiple_layout_transition(&[barrier]);
                 }
             }
@@ -309,5 +358,48 @@ impl QueueRHI for Queue {
         self.submit_impl(command_buffers)?;
 
         Ok(())
+    }
+}
+
+/// Record the transition of `images` from the undefined to the general layout into `command_buffer`
+///
+/// New images have no prior accesses to wait for. Their first use is unknown, so every later command must wait for
+/// the transition.
+fn record_image_initialization(
+    device: &ash::Device,
+    command_buffer: vk::CommandBuffer,
+    images: &[(vk::Image, vk::ImageAspectFlags)],
+) {
+    unsafe {
+        let begin_info = &vk::CommandBufferBeginInfo::default()
+            .flags(vk::CommandBufferUsageFlags::ONE_TIME_SUBMIT);
+        device
+            .begin_command_buffer(command_buffer, begin_info)
+            .unwrap();
+
+        let barriers: Vec<_> = images
+            .iter()
+            .map(|&(image, aspect_mask)| {
+                vk::ImageMemoryBarrier2::default()
+                    .src_stage_mask(vk::PipelineStageFlags2::NONE)
+                    .src_access_mask(vk::AccessFlags2::NONE)
+                    .dst_stage_mask(vk::PipelineStageFlags2::ALL_COMMANDS)
+                    .dst_access_mask(vk::AccessFlags2::MEMORY_READ | vk::AccessFlags2::MEMORY_WRITE)
+                    .old_layout(vk::ImageLayout::UNDEFINED)
+                    .new_layout(vk::ImageLayout::GENERAL)
+                    .image(image)
+                    .subresource_range(vk::ImageSubresourceRange {
+                        aspect_mask,
+                        base_mip_level: 0,
+                        level_count: vk::REMAINING_MIP_LEVELS,
+                        base_array_layer: 0,
+                        layer_count: vk::REMAINING_ARRAY_LAYERS,
+                    })
+            })
+            .collect();
+
+        let dependency_info = vk::DependencyInfo::default().image_memory_barriers(&barriers);
+        device.cmd_pipeline_barrier2(command_buffer, &dependency_info);
+        device.end_command_buffer(command_buffer).unwrap();
     }
 }
