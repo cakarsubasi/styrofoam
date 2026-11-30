@@ -64,6 +64,7 @@ use crate::{Error, Format, GpuImage, Queue, QueueRHI};
 ///
 /// Since different window systems require different extensions, this is used to
 /// ensure to load the correct extension during device initialization.
+#[repr(C)]
 #[derive(Debug, Clone, Copy)]
 pub enum WindowSystem {
     /// No window system. No extensions will be loaded. Most swapchain related
@@ -225,6 +226,7 @@ impl WindowSystemData {
 
 /// Supported color space of the presentation engine
 #[non_exhaustive]
+#[repr(C)]
 #[derive(Debug, Clone, Copy)]
 pub enum ColorSpace {
     /// ITU-R Rec. 709 primaries with 2.2 Gamma. Supported everywhere.
@@ -240,6 +242,7 @@ pub enum ColorSpace {
 /// Surface format
 ///
 /// A swapchain must be created with a combination returned by [SwapchainDeviceRHI::enumerate_surface_formats]
+#[repr(C)]
 #[derive(Clone, Copy)]
 pub struct SurfaceFormat {
     pub format: Format,
@@ -253,6 +256,7 @@ pub struct SurfaceFormat {
 // TODO: should probably expose these somehow
 /// - size should not be greater than the maximum swapchain size.
 /// - format should be a supported swapchain format.
+#[repr(C)]
 #[derive(Clone, Copy)]
 pub struct SwapchainInfo {
     /// Maximum number of active images. Usually should be your maximum frames in flight.
@@ -279,9 +283,9 @@ pub trait SwapchainDeviceRHI {
     type Queue: QueueRHI;
 
     ///Enumerate supported surface formats for this window
-    /// 
+    ///
     /// One of the formats returned from this must be passed to [Self::create_swapchain].
-    /// 
+    ///
     /// # Valid usage:
     /// - A swapchain for the given `surface` must not already exist.
     fn enumerate_surface_formats(&self, surface: &WindowSystemData) -> Vec<SurfaceFormat>;

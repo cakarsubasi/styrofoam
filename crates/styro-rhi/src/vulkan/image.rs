@@ -66,6 +66,7 @@ impl GpuImage {
 /// - `base_layer` must be less than the layer count of `image`
 /// - `layer_count` must either be [ALL_LAYERS] or be greater than 0 with `base_layer + layer_count` not
 ///   exceeding the layer count of `image`
+#[repr(C)]
 #[derive(Debug, Clone, Copy)]
 pub struct ImageCopyRegion {
     pub image: GpuImage,

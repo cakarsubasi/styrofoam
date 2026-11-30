@@ -160,6 +160,10 @@ impl Device {
         &self.handles.inner
     }
 
+    pub(super) fn handles(&self) -> &Arc<DeviceHandles> {
+        &self.handles
+    }
+
     /// Pipeline layout for new pipelines. With descriptor heaps no layout is needed,
     /// otherwise the descriptor indexing layout is used.
     fn get_pipeline_layout(&self) -> vk::PipelineLayout {
@@ -483,7 +487,7 @@ impl DeviceRHI for Device {
                 device: Arc::clone(&self.handles),
                 inner: pipelines[0],
                 ty: PipelineType::Graphics {
-                    samples: description.samples,
+                    samples: Some(description.samples),
                 },
             }
         }
@@ -644,7 +648,7 @@ impl DeviceRHI for Device {
                 device: Arc::clone(&self.handles),
                 inner: pipelines[0],
                 ty: PipelineType::Graphics {
-                    samples: description.samples,
+                    samples: Some(description.samples),
                 },
             }
         }

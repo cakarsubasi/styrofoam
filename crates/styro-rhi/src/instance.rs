@@ -28,6 +28,7 @@ pub fn enumerate_physical_devices() -> Vec<PhysicalDeviceInfo> {
 }
 
 /// Physical device features that are supported by an implementation
+#[repr(C)]
 #[derive(Debug, Clone, Copy, Default)]
 pub struct DeviceFeatures {
     /// Enables explicit descriptor management using [crate::DeviceRHI::get_image_descriptor],

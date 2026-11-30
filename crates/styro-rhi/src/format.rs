@@ -6,6 +6,7 @@ use ash::vk;
 /// Due to the complete nightmare of actually documenting this, please use the Vulkan docs:
 /// [https://docs.vulkan.org/refpages/latest/refpages/source/VkFormat.html](https://docs.vulkan.org/refpages/latest/refpages/source/VkFormat.html)
 #[allow(non_camel_case_types)]
+#[repr(C)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, enum_iterator::Sequence)]
 pub enum Format {
     Undefined = 0,

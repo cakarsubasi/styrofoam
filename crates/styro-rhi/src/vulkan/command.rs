@@ -1,9 +1,10 @@
 use ash::vk;
 use std::ffi::CStr;
+use std::mem::ManuallyDrop;
 use std::sync::Arc;
 use std::sync::RwLock;
 
-use super::device::DeviceHandles;
+use super::device::{Device, DeviceHandles};
 use super::gpu_ptr::GpuPtr;
 use super::gpu_resources::GpuResources;
 use super::gpu_resources::ImageData;
@@ -13,7 +14,7 @@ use crate::*;
 pub(crate) enum PipelineType {
     Graphics {
         /// Rasterization sample count the pipeline was created with
-        samples: SampleCount,
+        samples: Option<SampleCount>,
     },
     Compute,
     //RayTracing,
@@ -41,6 +42,38 @@ pub struct Pipeline {
 }
 
 impl Pipeline {
+    pub unsafe fn from_raw_parts(
+        device: &Device,
+        inner: vk::Pipeline,
+        bind_point: vk::PipelineBindPoint,
+    ) -> Self {
+        Self::new_raw(device.handles(), inner, bind_point)
+    }
+
+    fn new_raw(
+        device: &Arc<DeviceHandles>,
+        inner: vk::Pipeline,
+        bind_point: vk::PipelineBindPoint,
+    ) -> Self {
+        let ty = match bind_point {
+            vk::PipelineBindPoint::GRAPHICS => PipelineType::Graphics { samples: None },
+            vk::PipelineBindPoint::COMPUTE => PipelineType::Compute,
+            _ => panic!("Unsupported pipeline bind point {bind_point:?}"),
+        };
+        Self {
+            device: Arc::clone(device),
+            inner,
+            ty,
+        }
+    }
+
+    pub fn into_inner(self) -> vk::Pipeline {
+        let mut this = ManuallyDrop::new(self);
+        // Safety: `this` is never dropped, so the reference is released exactly once
+        unsafe { std::ptr::drop_in_place(&mut this.device) };
+        this.inner
+    }
+
     pub fn set_object_name(&self, name: &CStr) {
         self.device.set_object_name(self.inner, name);
     }
@@ -86,6 +119,21 @@ pub struct CommandBuffer {
 
 // Common helpers
 impl CommandBuffer {
+    pub unsafe fn pipeline_from_raw_parts(
+        &self,
+        inner: vk::Pipeline,
+        bind_point: vk::PipelineBindPoint,
+    ) -> Pipeline {
+        Pipeline::new_raw(&self.device, inner, bind_point)
+    }
+
+    pub unsafe fn semaphore_from_raw_parts(&self, inner: vk::Semaphore) -> Semaphore {
+        Semaphore {
+            device: Arc::clone(&self.device),
+            inner,
+        }
+    }
+
     /// Checks that all attachments agree on a valid sample count and that resolve attachments are
     /// single sampled. Returns the common sample count. Panics on invalid usage.
     fn validate_attachment_samples(&self, desc: &RenderingInfo) -> SampleCount {
@@ -518,8 +566,12 @@ impl CommandRHI for CommandBuffer {
     }
 
     fn set_pipeline(&mut self, pipeline: &Self::Pipeline) {
-        if let (PipelineType::Graphics { samples }, Some(state)) =
-            (&pipeline.ty, &self.render_pass_state)
+        if let (
+            PipelineType::Graphics {
+                samples: Some(samples),
+            },
+            Some(state),
+        ) = (&pipeline.ty, &self.render_pass_state)
         {
             assert_eq!(
                 *samples,
