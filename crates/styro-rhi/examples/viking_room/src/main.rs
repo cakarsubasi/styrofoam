@@ -270,7 +270,7 @@ impl ApplicationHandler for App {
                         bytes: &text,
                         entry: c"fragMain",
                     },
-                    &rhi::RasterDescription {
+                    &rhi::RasterInfo {
                         color_formats: &[surface_format.format],
                         depth_format: depth_format,
                         samples: rhi::SampleCount::X4,

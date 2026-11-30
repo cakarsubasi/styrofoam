@@ -92,7 +92,7 @@ impl ApplicationHandler for App {
                         bytes: &text,
                         entry: c"triangle_frag",
                     },
-                    &rhi::RasterDescription {
+                    &rhi::RasterInfo {
                         color_formats: &[surface_format.format],
                         cull: rhi::Cull::NONE,
                         blend_state: None,

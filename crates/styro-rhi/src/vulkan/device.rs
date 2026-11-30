@@ -338,7 +338,7 @@ impl DeviceRHI for Device {
         &mut self,
         vertex_ir: &ShaderIR,
         fragment_ir: &ShaderIR,
-        description: &RasterDescription,
+        description: &RasterInfo,
     ) -> Self::Pipeline {
         let dynamic_states = [
             vk::DynamicState::VIEWPORT,
@@ -494,7 +494,7 @@ impl DeviceRHI for Device {
         task_ir: Option<&ShaderIR>,
         meshlet_ir: &ShaderIR,
         fragment_ir: &ShaderIR,
-        description: &RasterDescription,
+        description: &RasterInfo,
     ) -> Self::Pipeline {
         let dynamic_states = [
             vk::DynamicState::VIEWPORT,

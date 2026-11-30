@@ -445,7 +445,7 @@ pub enum SampleCount {
 ///
 /// See [DeviceRHI::create_graphics_pipeline] and [DeviceRHI::create_meshlet_pipeline].
 #[derive(Debug, Clone, Copy)]
-pub struct RasterDescription<'a> {
+pub struct RasterInfo<'a> {
     /// Primitive topology used by the pipeline
     pub topology: Topology,
     /// Cull mode used by the pipeline
@@ -470,7 +470,7 @@ pub struct RasterDescription<'a> {
     pub blend_state: Option<BlendInfo>,
 }
 
-impl Default for RasterDescription<'_> {
+impl Default for RasterInfo<'_> {
     fn default() -> Self {
         Self {
             topology: Topology::TriangleList,
@@ -1058,7 +1058,7 @@ pub trait DeviceRHI {
         &mut self,
         vertex_ir: &ShaderIR,
         fragment_ir: &ShaderIR,
-        description: &RasterDescription,
+        description: &RasterInfo,
     ) -> Self::Pipeline;
 
     /// Create a meshlet pipeline
@@ -1076,7 +1076,7 @@ pub trait DeviceRHI {
         task_ir: Option<&ShaderIR>,
         meshlet_ir: &ShaderIR,
         fragment_ir: &ShaderIR,
-        description: &RasterDescription,
+        description: &RasterInfo,
     ) -> Self::Pipeline;
 }
 

@@ -55,7 +55,7 @@ impl UiRenderer {
             bytes: &text,
             entry: c"fragMain",
         };
-        let description = rhi::RasterDescription {
+        let description = rhi::RasterInfo {
             color_formats: &[rhi::Format::R8G8B8A8_Srgb],
             cull: rhi::Cull::NONE,
             ..Default::default()

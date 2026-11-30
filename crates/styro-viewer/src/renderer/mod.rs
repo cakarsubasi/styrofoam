@@ -23,7 +23,7 @@ use styro_rhi::Pipeline;
 use styro_rhi::Queue;
 use styro_rhi::QueueRHI;
 use styro_rhi::QueueType;
-use styro_rhi::RasterDescription;
+use styro_rhi::RasterInfo;
 use styro_rhi::RenderingInfo;
 use styro_rhi::SamplerDescriptor;
 use styro_rhi::SamplerInfo;
@@ -223,7 +223,7 @@ impl TriangleRenderData {
             bytes: &text,
             entry: c"triangle_frag",
         };
-        let description = RasterDescription {
+        let description = RasterInfo {
             color_formats: &[Format::R8G8B8A8_Srgb],
             cull: Cull::NONE,
             ..Default::default()
@@ -280,7 +280,7 @@ impl TextureRenderData {
             bytes: &text,
             entry: c"fragMain",
         };
-        let description = RasterDescription {
+        let description = RasterInfo {
             color_formats: &[Format::R8G8B8A8_Unorm],
             cull: Cull::NONE,
             ..Default::default()

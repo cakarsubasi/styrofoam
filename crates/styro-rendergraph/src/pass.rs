@@ -14,7 +14,7 @@ impl<Push: bytemuck::NoUninit> GraphicsPipeline<Push> {
         device: &mut rhi::Device,
         vertex: &rhi::ShaderIR,
         fragment: &rhi::ShaderIR,
-        raster_desc: &rhi::RasterDescription,
+        raster_desc: &rhi::RasterInfo,
     ) -> Self {
         let pipeline = unsafe { device.create_graphics_pipeline(vertex, fragment, raster_desc) };
         Self {
