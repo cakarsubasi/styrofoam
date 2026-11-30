@@ -1,0 +1,15 @@
+[package]
+name = "styro-rhi-c"
+version = "0.2.0"
+edition = "2024"
+description = "C bindings for the styrofoam render hardware interface"
+license = "GPL-3.0-or-later"
+
+[lib]
+crate-type = ["cdylib", "staticlib"]
+
+[dependencies]
+styro-rhi = { workspace = true }
+
+[build-dependencies]
+cbindgen = "0.29.4"
