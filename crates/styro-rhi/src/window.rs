@@ -147,7 +147,8 @@ impl WindowSystemData {
 
     /// Create a WindowSystemData object on a Win32 platform.
     pub unsafe fn from_win32(window_handle: NonZero<isize>) -> Self {
-        let display_handle = RawDisplayHandle::UiKit(raw_window_handle::UiKitDisplayHandle::new());
+        let display_handle =
+            RawDisplayHandle::Windows(raw_window_handle::WindowsDisplayHandle::new());
         let window_handle =
             RawWindowHandle::Win32(raw_window_handle::Win32WindowHandle::new(window_handle));
 
@@ -156,7 +157,8 @@ impl WindowSystemData {
 
     /// Create a WindowSystemData object on a WinRT platform.
     pub unsafe fn from_winrt(window_handle: NonNull<c_void>) -> Self {
-        let display_handle = RawDisplayHandle::UiKit(raw_window_handle::UiKitDisplayHandle::new());
+        let display_handle =
+            RawDisplayHandle::Windows(raw_window_handle::WindowsDisplayHandle::new());
         let window_handle =
             RawWindowHandle::WinRt(raw_window_handle::WinRtWindowHandle::new(window_handle));
 
