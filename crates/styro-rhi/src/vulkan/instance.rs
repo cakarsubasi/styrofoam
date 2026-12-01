@@ -282,11 +282,20 @@ impl Instance {
         raw_window_handle: RawWindowHandle,
     ) -> Surface {
         unsafe {
-            let surface =
-                ash_window::SurfaceFactory::new(&self.entry, &self.instance, raw_display_handle)
-                    .unwrap()
-                    .create_surface(raw_window_handle, None)
-                    .unwrap();
+            let surface = ash_window::SurfaceFactory::new(
+                &self.entry,
+                &self.instance,
+                raw_display_handle,
+            )
+            .unwrap()
+            .create_surface(raw_window_handle, None)
+            .inspect_err(|err| {
+                println!(
+                    "Surface Creation failed with {:?}\nDisplay handle: {:?} Window handle: {:?}",
+                    err, raw_display_handle, raw_window_handle
+                )
+            })
+            .unwrap();
 
             let surface_loader = khr::surface::Instance::load(&self.entry, &self.instance);
 

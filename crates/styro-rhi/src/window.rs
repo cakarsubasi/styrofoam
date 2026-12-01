@@ -128,68 +128,67 @@ impl WindowSystemData {
     }
 
     /// Create a WindowSystemData object on an AppKit platform.
-    pub unsafe fn from_app_kit(window_handle: NonNull<c_void>) -> Self {
+    pub unsafe fn from_app_kit(ns_view: NonNull<c_void>) -> Self {
         let display_handle =
             RawDisplayHandle::AppKit(raw_window_handle::AppKitDisplayHandle::new());
         let window_handle =
-            RawWindowHandle::AppKit(raw_window_handle::AppKitWindowHandle::new(window_handle));
+            RawWindowHandle::AppKit(raw_window_handle::AppKitWindowHandle::new(ns_view));
 
         unsafe { Self::from_raw_handles(display_handle, window_handle) }
     }
 
     /// Create a WindowSystemData object on a UiKit platform.
-    pub unsafe fn from_ui_kit(window_handle: NonNull<c_void>) -> Self {
+    pub unsafe fn from_ui_kit(ui_view: NonNull<c_void>) -> Self {
         let display_handle = RawDisplayHandle::UiKit(raw_window_handle::UiKitDisplayHandle::new());
         let window_handle =
-            RawWindowHandle::UiKit(raw_window_handle::UiKitWindowHandle::new(window_handle));
+            RawWindowHandle::UiKit(raw_window_handle::UiKitWindowHandle::new(ui_view));
 
         unsafe { Self::from_raw_handles(display_handle, window_handle) }
     }
 
     /// Create a WindowSystemData object on a Win32 platform.
-    pub unsafe fn from_win32(window_handle: NonZero<isize>) -> Self {
+    pub unsafe fn from_win32(hwnd: NonZero<isize>, hinstance: NonZero<isize>) -> Self {
         let display_handle =
             RawDisplayHandle::Windows(raw_window_handle::WindowsDisplayHandle::new());
-        let window_handle =
-            RawWindowHandle::Win32(raw_window_handle::Win32WindowHandle::new(window_handle));
+
+        let mut window_handle = raw_window_handle::Win32WindowHandle::new(hwnd);
+        window_handle.hinstance = Some(hinstance);
+        let window_handle = RawWindowHandle::Win32(window_handle);
 
         unsafe { Self::from_raw_handles(display_handle, window_handle) }
     }
 
     /// Create a WindowSystemData object on a WinRT platform.
-    pub unsafe fn from_winrt(window_handle: NonNull<c_void>) -> Self {
+    pub unsafe fn from_winrt(core_window: NonNull<c_void>) -> Self {
         let display_handle =
             RawDisplayHandle::Windows(raw_window_handle::WindowsDisplayHandle::new());
         let window_handle =
-            RawWindowHandle::WinRt(raw_window_handle::WinRtWindowHandle::new(window_handle));
+            RawWindowHandle::WinRt(raw_window_handle::WinRtWindowHandle::new(core_window));
 
         unsafe { Self::from_raw_handles(display_handle, window_handle) }
     }
 
     /// Create a WindowSystemData object on a Wayland platform.
-    pub unsafe fn from_wayland(
-        display_handle: NonNull<c_void>,
-        window_handle: NonNull<c_void>,
-    ) -> Self {
+    pub unsafe fn from_wayland(display_ptr: NonNull<c_void>, surface_ptr: NonNull<c_void>) -> Self {
         let display_handle =
-            RawDisplayHandle::Wayland(raw_window_handle::WaylandDisplayHandle::new(display_handle));
+            RawDisplayHandle::Wayland(raw_window_handle::WaylandDisplayHandle::new(display_ptr));
         let window_handle =
-            RawWindowHandle::Wayland(raw_window_handle::WaylandWindowHandle::new(window_handle));
+            RawWindowHandle::Wayland(raw_window_handle::WaylandWindowHandle::new(surface_ptr));
 
         unsafe { Self::from_raw_handles(display_handle, window_handle) }
     }
 
     /// Create a WindowSystemData object on an Xlib platform.
     pub unsafe fn from_xlib(
-        display_handle: *mut c_void,
-        screen_handle: i32,
+        display_ptr: *mut c_void,
+        screen_id: i32,
         window_handle: c_ulong,
     ) -> Self {
-        let display_handle = NonNull::new(display_handle);
+        let display_handle = NonNull::new(display_ptr);
 
         let display_handle = RawDisplayHandle::Xlib(raw_window_handle::XlibDisplayHandle::new(
             display_handle,
-            screen_handle,
+            screen_id,
         ));
         let window_handle =
             RawWindowHandle::Xlib(raw_window_handle::XlibWindowHandle::new(window_handle));
@@ -199,15 +198,15 @@ impl WindowSystemData {
 
     /// Create a WindowSystemData object on an Xcb platform.
     pub unsafe fn from_xcb(
-        display_handle: *mut c_void,
-        screen_handle: i32,
+        display_connection_ptr: *mut c_void,
+        screen_id: i32,
         window_handle: NonZero<u32>,
     ) -> Self {
-        let display_handle = NonNull::new(display_handle);
+        let display_handle = NonNull::new(display_connection_ptr);
 
         let display_handle = RawDisplayHandle::Xcb(raw_window_handle::XcbDisplayHandle::new(
             display_handle,
-            screen_handle,
+            screen_id,
         ));
         let window_handle =
             RawWindowHandle::Xcb(raw_window_handle::XcbWindowHandle::new(window_handle));
