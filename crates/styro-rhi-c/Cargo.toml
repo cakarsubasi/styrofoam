@@ -1,6 +1,6 @@
 [package]
 name = "styro-rhi-c"
-version = "0.2.0"
+version = "0.1.0"
 edition = "2024"
 description = "C bindings for the styrofoam render hardware interface"
 license = "GPL-3.0-or-later"

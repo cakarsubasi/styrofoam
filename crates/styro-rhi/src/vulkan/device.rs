@@ -160,14 +160,6 @@ impl Device {
         &self.handles.inner
     }
 
-    pub(super) fn handles(&self) -> &Arc<DeviceHandles> {
-        &self.handles
-    }
-
-    pub(super) fn heap(&self) -> &Arc<RwLock<GpuResources>> {
-        &self.heap
-    }
-
     /// Pipeline layout for new pipelines. With descriptor heaps no layout is needed,
     /// otherwise the descriptor indexing layout is used.
     fn get_pipeline_layout(&self) -> vk::PipelineLayout {
@@ -847,6 +839,14 @@ pub(crate) fn get_format_features(
 
 #[cfg(feature = "lib_internals")]
 impl Device {
+    pub(super) fn handles(&self) -> &Arc<DeviceHandles> {
+        &self.handles
+    }
+
+    pub(super) fn heap(&self) -> &Arc<RwLock<GpuResources>> {
+        &self.heap
+    }
+
     pub unsafe fn inner(&self) -> &ash::Device {
         &self.handles.inner
     }

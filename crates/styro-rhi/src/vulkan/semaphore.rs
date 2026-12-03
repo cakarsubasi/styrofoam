@@ -1,7 +1,6 @@
-use super::device::{Device, DeviceHandles};
+use super::device::DeviceHandles;
 use ash::vk;
 use std::ffi::CStr;
-use std::mem::ManuallyDrop;
 use std::sync::Arc;
 
 #[repr(C)]
@@ -55,7 +54,7 @@ impl Semaphore {
         self.inner
     }
 
-    pub unsafe fn from_raw_parts(device: &Device, inner: vk::Semaphore) -> Self {
+    pub unsafe fn from_raw_parts(device: &crate::Device, inner: vk::Semaphore) -> Self {
         Self {
             device: Arc::clone(device.handles()),
             inner,
@@ -63,7 +62,7 @@ impl Semaphore {
     }
 
     pub fn into_inner(self) -> vk::Semaphore {
-        let mut this = ManuallyDrop::new(self);
+        let mut this = std::mem::ManuallyDrop::new(self);
         // Safety: `this` is never dropped, so the reference is released exactly once
         unsafe { std::ptr::drop_in_place(&mut this.device) };
         this.inner

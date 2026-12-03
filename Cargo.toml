@@ -5,7 +5,7 @@ members = ["crates/*",
 ]
 
 [workspace.dependencies]
-styro-shader-tools = { path = "crates/styro-shader-tools" }
+#styro-shader-tools = { path = "crates/styro-shader-tools" }
 styro-rhi = { path = "crates/styro-rhi" }
 styro-rendergraph = { path = "crates/styro-rendergraph" }
 

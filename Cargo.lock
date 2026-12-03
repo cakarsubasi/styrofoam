@@ -2752,7 +2752,7 @@ dependencies = [
 
 [[package]]
 name = "styro-rhi"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "ash",
  "ash-window",
@@ -2764,7 +2764,7 @@ dependencies = [
 
 [[package]]
 name = "styro-rhi-c"
-version = "0.2.0"
+version = "0.1.0"
 dependencies = [
  "cbindgen",
  "styro-rhi",

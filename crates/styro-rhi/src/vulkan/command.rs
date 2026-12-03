@@ -1,10 +1,9 @@
 use ash::vk;
 use std::ffi::CStr;
-use std::mem::ManuallyDrop;
 use std::sync::Arc;
 use std::sync::RwLock;
 
-use super::device::{Device, DeviceHandles};
+use super::device::DeviceHandles;
 use super::gpu_ptr::GpuPtr;
 use super::gpu_resources::GpuResources;
 use super::gpu_resources::ImageData;
@@ -942,7 +941,7 @@ impl Pipeline {
     }
 
     pub unsafe fn into_inner(self) -> vk::Pipeline {
-        let mut this = ManuallyDrop::new(self);
+        let mut this = std::mem::ManuallyDrop::new(self);
         // Safety: `this` is never dropped, so the reference is released exactly once
         unsafe { std::ptr::drop_in_place(&mut this.device) };
         this.inner
@@ -982,7 +981,7 @@ impl CommandBuffer {
 
     pub unsafe fn into_inner(self) -> vk::CommandBuffer {
         let command_buffer = self.inner;
-        let mut this = ManuallyDrop::new(self);
+        let mut this = std::mem::ManuallyDrop::new(self);
 
         unsafe {
             std::ptr::drop_in_place(&mut this.device);
