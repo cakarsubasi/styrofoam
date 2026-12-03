@@ -403,3 +403,10 @@ fn record_image_initialization(
         device.end_command_buffer(command_buffer).unwrap();
     }
 }
+
+#[cfg(feature = "lib_internals")]
+impl Queue {
+    pub unsafe fn inner(&self) -> vk::Queue {
+        self.queue()
+    }
+}

@@ -9,7 +9,7 @@ license = "GPL-3.0-or-later"
 crate-type = ["cdylib", "staticlib"]
 
 [dependencies]
-styro-rhi = { workspace = true }
+styro-rhi = { workspace = true, features = ["lib_internals"]}
 
 [build-dependencies]
 cbindgen = "0.29.4"

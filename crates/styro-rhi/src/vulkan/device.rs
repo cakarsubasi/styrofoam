@@ -164,6 +164,10 @@ impl Device {
         &self.handles
     }
 
+    pub(super) fn heap(&self) -> &Arc<RwLock<GpuResources>> {
+        &self.heap
+    }
+
     /// Pipeline layout for new pipelines. With descriptor heaps no layout is needed,
     /// otherwise the descriptor indexing layout is used.
     fn get_pipeline_layout(&self) -> vk::PipelineLayout {
@@ -838,5 +842,40 @@ pub(crate) fn get_format_features(
         instance.get_physical_device_format_properties2(pdevice, format, &mut properties2);
         let features = properties3.optimal_tiling_features;
         features
+    }
+}
+
+#[cfg(feature = "lib_internals")]
+impl Device {
+    pub unsafe fn inner(&self) -> &ash::Device {
+        &self.handles.inner
+    }
+
+    pub unsafe fn instance(&self) -> &ash::Instance {
+        &self.handles.instance.instance
+    }
+
+    pub unsafe fn allocator(&self) -> &vk_mem::Allocator {
+        &self.handles.allocator
+    }
+
+    pub unsafe fn get_buffer(&self, handle: GpuPtr) -> vk::Buffer {
+        self.heap
+            .try_read()
+            .unwrap()
+            .buffers
+            .get(&handle.handle)
+            .unwrap()
+            .inner
+    }
+
+    pub unsafe fn get_image(&self, handle: GpuImage) -> vk::Image {
+        self.heap
+            .try_read()
+            .unwrap()
+            .images
+            .get(&handle.handle)
+            .unwrap()
+            .inner
     }
 }

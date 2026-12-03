@@ -6,7 +6,7 @@ description = "The styrofoam render hardware interface"
 license = "GPL-3.0-or-later"
 
 [lib]
-crate-type = ["rlib", "cdylib", "staticlib"]
+crate-type = ["rlib"]
 
 [dependencies]
 ash = { workspace = true }
@@ -16,3 +16,6 @@ bytemuck = { workspace = true }
 raw-window-handle = { workspace = true }
 # For VkFormat :ferrisAware:
 enum-iterator = "2.3.0"
+
+[features]
+lib_internals = []

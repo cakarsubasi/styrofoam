@@ -11,20 +11,6 @@ pub struct Semaphore {
 }
 
 impl Semaphore {
-    pub unsafe fn from_raw_parts(device: &Device, inner: vk::Semaphore) -> Self {
-        Self {
-            device: Arc::clone(device.handles()),
-            inner,
-        }
-    }
-
-    pub fn into_inner(self) -> vk::Semaphore {
-        let mut this = ManuallyDrop::new(self);
-        // Safety: `this` is never dropped, so the reference is released exactly once
-        unsafe { std::ptr::drop_in_place(&mut this.device) };
-        this.inner
-    }
-
     pub fn wait(&self, value: u64) {
         let semaphores = [self.inner];
         let values = [value];
@@ -60,5 +46,26 @@ impl Drop for Semaphore {
         unsafe {
             self.device.inner.destroy_semaphore(self.inner, None);
         }
+    }
+}
+
+#[cfg(feature = "lib_internals")]
+impl Semaphore {
+    pub unsafe fn inner(&self) -> vk::Semaphore {
+        self.inner
+    }
+
+    pub unsafe fn from_raw_parts(device: &Device, inner: vk::Semaphore) -> Self {
+        Self {
+            device: Arc::clone(device.handles()),
+            inner,
+        }
+    }
+
+    pub fn into_inner(self) -> vk::Semaphore {
+        let mut this = ManuallyDrop::new(self);
+        // Safety: `this` is never dropped, so the reference is released exactly once
+        unsafe { std::ptr::drop_in_place(&mut this.device) };
+        this.inner
     }
 }

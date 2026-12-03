@@ -85,8 +85,10 @@ impl From<StyPipelineBindPoint> for vk::PipelineBindPoint {
 
 impl StyPipeline {
     pub(crate) fn new(pipeline: rhi::Pipeline) -> Self {
-        Self {
-            handle: pipeline.into_inner().as_raw(),
+        unsafe {
+            Self {
+                handle: pipeline.into_inner().as_raw(),
+            }
         }
     }
 
@@ -108,7 +110,9 @@ impl StyPipeline {
     ) -> R {
         let pipeline = unsafe { self.into_rhi(device, bind_point) };
         let result = f(&pipeline);
-        let _ = pipeline.into_inner();
+        unsafe {
+            let _ = pipeline.into_inner();
+        }
         result
     }
 
@@ -122,7 +126,9 @@ impl StyPipeline {
         let inner = vk::Pipeline::from_raw(self.handle);
         let pipeline = unsafe { command_buffer.pipeline_from_raw_parts(inner, bind_point.into()) };
         f(command_buffer, &pipeline);
-        let _ = pipeline.into_inner();
+        unsafe {
+            let _ = pipeline.into_inner();
+        }
     }
 }
 

@@ -42,38 +42,6 @@ pub struct Pipeline {
 }
 
 impl Pipeline {
-    pub unsafe fn from_raw_parts(
-        device: &Device,
-        inner: vk::Pipeline,
-        bind_point: vk::PipelineBindPoint,
-    ) -> Self {
-        Self::new_raw(device.handles(), inner, bind_point)
-    }
-
-    fn new_raw(
-        device: &Arc<DeviceHandles>,
-        inner: vk::Pipeline,
-        bind_point: vk::PipelineBindPoint,
-    ) -> Self {
-        let ty = match bind_point {
-            vk::PipelineBindPoint::GRAPHICS => PipelineType::Graphics { samples: None },
-            vk::PipelineBindPoint::COMPUTE => PipelineType::Compute,
-            _ => panic!("Unsupported pipeline bind point {bind_point:?}"),
-        };
-        Self {
-            device: Arc::clone(device),
-            inner,
-            ty,
-        }
-    }
-
-    pub fn into_inner(self) -> vk::Pipeline {
-        let mut this = ManuallyDrop::new(self);
-        // Safety: `this` is never dropped, so the reference is released exactly once
-        unsafe { std::ptr::drop_in_place(&mut this.device) };
-        this.inner
-    }
-
     pub fn set_object_name(&self, name: &CStr) {
         self.device.set_object_name(self.inner, name);
     }
@@ -119,21 +87,6 @@ pub struct CommandBuffer {
 
 // Common helpers
 impl CommandBuffer {
-    pub unsafe fn pipeline_from_raw_parts(
-        &self,
-        inner: vk::Pipeline,
-        bind_point: vk::PipelineBindPoint,
-    ) -> Pipeline {
-        Pipeline::new_raw(&self.device, inner, bind_point)
-    }
-
-    pub unsafe fn semaphore_from_raw_parts(&self, inner: vk::Semaphore) -> Semaphore {
-        Semaphore {
-            device: Arc::clone(&self.device),
-            inner,
-        }
-    }
-
     /// Checks that all attachments agree on a valid sample count and that resolve attachments are
     /// single sampled. Returns the common sample count. Panics on invalid usage.
     fn validate_attachment_samples(&self, desc: &RenderingInfo) -> SampleCount {
@@ -979,5 +932,95 @@ impl SwapchainCommandRHI for CommandBuffer {
         unsafe { self.multiple_layout_transition(&[barrier]) };
 
         self.presentation = Some(swapchain_image);
+    }
+}
+
+#[cfg(feature = "lib_internals")]
+impl Pipeline {
+    pub unsafe fn inner(&self) -> vk::Pipeline {
+        self.inner
+    }
+
+    pub unsafe fn into_inner(self) -> vk::Pipeline {
+        let mut this = ManuallyDrop::new(self);
+        // Safety: `this` is never dropped, so the reference is released exactly once
+        unsafe { std::ptr::drop_in_place(&mut this.device) };
+        this.inner
+    }
+
+    pub unsafe fn from_raw_parts(
+        device: &Device,
+        inner: vk::Pipeline,
+        bind_point: vk::PipelineBindPoint,
+    ) -> Self {
+        Self::new_raw(device.handles(), inner, bind_point)
+    }
+
+    fn new_raw(
+        device: &Arc<DeviceHandles>,
+        inner: vk::Pipeline,
+        bind_point: vk::PipelineBindPoint,
+    ) -> Self {
+        let ty = match bind_point {
+            vk::PipelineBindPoint::GRAPHICS => PipelineType::Graphics { samples: None },
+            vk::PipelineBindPoint::COMPUTE => PipelineType::Compute,
+            _ => panic!("Unsupported pipeline bind point {bind_point:?}"),
+        };
+        Self {
+            device: Arc::clone(device),
+            inner,
+            ty,
+        }
+    }
+}
+
+#[cfg(feature = "lib_internals")]
+impl CommandBuffer {
+    pub unsafe fn inner(&self) -> vk::CommandBuffer {
+        self.inner
+    }
+
+    pub unsafe fn into_inner(self) -> vk::CommandBuffer {
+        let command_buffer = self.inner;
+        let mut this = ManuallyDrop::new(self);
+
+        unsafe {
+            std::ptr::drop_in_place(&mut this.device);
+            std::ptr::drop_in_place(&mut this.heap);
+        }
+
+        command_buffer
+    }
+
+    pub unsafe fn from_raw_parts(
+        device: &Device,
+        command_buffer: vk::CommandBuffer,
+        command_pool: u32,
+    ) -> Self {
+        CommandBuffer {
+            device: Arc::clone(device.handles()),
+            heap: Arc::clone(device.heap()),
+            inner: command_buffer,
+            command_pool_idx: command_pool,
+            wait: vec![],
+            signal: vec![],
+            presentation: None,
+            render_pass_state: None,
+        }
+    }
+
+    pub unsafe fn pipeline_from_raw_parts(
+        &self,
+        inner: vk::Pipeline,
+        bind_point: vk::PipelineBindPoint,
+    ) -> Pipeline {
+        Pipeline::new_raw(&self.device, inner, bind_point)
+    }
+
+    pub unsafe fn semaphore_from_raw_parts(&self, inner: vk::Semaphore) -> Semaphore {
+        Semaphore {
+            device: Arc::clone(&self.device),
+            inner,
+        }
     }
 }
