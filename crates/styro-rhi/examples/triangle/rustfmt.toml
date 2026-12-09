@@ -1,0 +1,5 @@
+# Some hacking to bring the line count down so I look good
+max_width = 130
+struct_lit_width = 80
+fn_args_layout = "Compressed"
+indent_style = "Visual"

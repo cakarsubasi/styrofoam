@@ -1,70 +1,54 @@
-use styro_rhi::{
-    self as rhi, CommandRHI as _, DeviceRHI as _, QueueRHI as _, SwapchainCommandRHI as _,
-    SwapchainDeviceRHI, SwapchainRHI as _,
-};
+use styro_rhi::{self as rhi, traits::*, window::*};
 use winit::{
     application::ApplicationHandler,
     dpi::{PhysicalSize, Size},
     event::WindowEvent,
-    event_loop::EventLoop,
+    event_loop::{ActiveEventLoop, EventLoop},
     raw_window_handle::{HasDisplayHandle as _, HasWindowHandle as _},
-    window::WindowAttributes,
+    window::{Window, WindowAttributes, WindowId},
 };
 
 const FRAMES_IN_FLIGHT: u64 = 2;
 
 #[derive(Default)]
-struct App {
-    handles: Option<Handles>,
-}
-
-struct Handles {
-    // renderer handles
-    window: winit::window::Window,
-    _device: rhi::Device,
-    queue: rhi::Queue,
-    swapchain: rhi::Swapchain,
-    // render state
-    semaphore: rhi::Semaphore,
-    pipeline: rhi::Pipeline,
-    frame_index: u64,
+enum App {
+    Handles {
+        // renderer handles
+        window: Window,
+        _device: rhi::Device,
+        queue: rhi::Queue,
+        swapchain: rhi::Swapchain,
+        // render state
+        semaphore: rhi::Semaphore,
+        pipeline: rhi::Pipeline,
+        frame_index: u64,
+    },
+    #[default]
+    Uninitialized,
 }
 
 impl ApplicationHandler for App {
-    fn resumed(&mut self, event_loop: &winit::event_loop::ActiveEventLoop) {
-        if self.handles.is_none() {
+    fn resumed(&mut self, event_loop: &ActiveEventLoop) {
+        if matches!(self, App::Uninitialized) {
             let window = event_loop
-                .create_window(WindowAttributes::default().with_inner_size(Size::Physical(
-                    PhysicalSize {
-                        width: 800,
-                        height: 600,
-                    },
-                )))
+                .create_window(
+                    WindowAttributes::default().with_inner_size(Size::Physical(PhysicalSize { width: 800, height: 600 })),
+                )
                 .expect("Unable to create window");
-            let raw_display_handle = event_loop
-                .display_handle()
-                .expect("No display handle")
-                .as_raw();
-            let raw_window_handle = window.window_handle().expect("No window handle").as_raw();
+            let display = event_loop.display_handle().expect("No display handle").as_raw();
+            let window_handle = window.window_handle().expect("No window handle").as_raw();
 
             let mut device = rhi::create_device(&rhi::DeviceCreateInfo {
                 device_idx: 0,
                 device_features: rhi::DeviceFeatures::default(),
-                presentation: Some(raw_display_handle.into()),
+                presentation: Some(display.into()),
             });
-
-            let window_data = unsafe {
-                rhi::WindowSystemData::from_raw_handles(raw_display_handle, raw_window_handle)
-            };
-
-            let surface_formats = device.enumerate_surface_formats(&window_data);
-            let surface_format = surface_formats
-                .iter()
-                .find(|format| matches!(format.color_space, rhi::ColorSpace::SrgbNonlinear))
-                .expect("No SDR capable surface.");
-
             let queue = device.create_queue(rhi::QueueType::Graphics, FRAMES_IN_FLIGHT as u32, 1);
 
+            let window_data = unsafe { rhi::WindowSystemData::from_raw_handles(display, window_handle) };
+            let surface_formats = device.enumerate_surface_formats(&window_data);
+            let cond = |format: &SurfaceFormat| matches!(format.color_space, rhi::ColorSpace::SrgbNonlinear);
+            let surface_format = surface_formats.into_iter().find(cond).expect("No SDR capable surface.");
             let swapchain = device
                 .create_swapchain(
                     &queue,
@@ -84,58 +68,27 @@ impl ApplicationHandler for App {
             let text = rhi::read_spv(&mut std::io::Cursor::new(spv)).unwrap();
             let pipeline = unsafe {
                 device.create_graphics_pipeline(
-                    &rhi::ShaderIR {
-                        bytes: &text,
-                        entry: c"triangle_vert",
-                    },
-                    &rhi::ShaderIR {
-                        bytes: &text,
-                        entry: c"triangle_frag",
-                    },
-                    &rhi::RasterInfo {
-                        color_formats: &[surface_format.format],
-                        cull: rhi::Cull::NONE,
-                        blend_state: None,
-                        ..Default::default()
-                    },
+                    &rhi::ShaderIR { bytes: &text, entry: c"triangle_vert" },
+                    &rhi::ShaderIR { bytes: &text, entry: c"triangle_frag" },
+                    &rhi::RasterInfo { color_formats: &[surface_format.format], ..Default::default() },
                 )
             };
 
-            self.handles = Some(Handles {
-                window,
-                _device: device,
-                queue,
-                swapchain,
-                semaphore,
-                pipeline,
-                frame_index: 1,
-            });
-            if let Some(h) = &self.handles {
-                h.window.request_redraw();
+            *self = App::Handles { window, _device: device, queue, swapchain, semaphore, pipeline, frame_index: 1 };
+            if let App::Handles { window, .. } = &self {
+                window.request_redraw();
             }
         }
     }
 
-    fn window_event(
-        &mut self,
-        event_loop: &winit::event_loop::ActiveEventLoop,
-        _window_id: winit::window::WindowId,
-        event: winit::event::WindowEvent,
-    ) {
+    fn window_event(&mut self, event_loop: &ActiveEventLoop, _window_id: WindowId, event: WindowEvent) {
         match event {
             WindowEvent::CloseRequested => {
                 event_loop.exit();
             }
             WindowEvent::RedrawRequested => {
-                if let Some(handles) = &mut self.handles {
-                    let queue = &mut handles.queue;
-                    let swapchain = &mut handles.swapchain;
-                    let frame_index = &mut handles.frame_index;
-                    let semaphore = &mut handles.semaphore;
-                    let pipeline = &mut handles.pipeline;
-
+                if let App::Handles { queue, swapchain, frame_index, semaphore, pipeline, window, .. } = self {
                     let command_pool = *frame_index % FRAMES_IN_FLIGHT;
-
                     if *frame_index > FRAMES_IN_FLIGHT {
                         semaphore.wait(*frame_index - FRAMES_IN_FLIGHT)
                     }
@@ -145,10 +98,7 @@ impl ApplicationHandler for App {
                     command_buffer.begin_presenting(swapchain_image);
 
                     command_buffer.begin_rendering(&rhi::RenderingInfo {
-                        color_attachments: &[rhi::Attachment {
-                            image: swapchain_image,
-                            ..Default::default()
-                        }],
+                        color_attachments: &[rhi::Attachment { image: swapchain_image, ..Default::default() }],
                         ..Default::default()
                     });
                     command_buffer.set_pipeline(&pipeline);
@@ -158,11 +108,11 @@ impl ApplicationHandler for App {
                     command_buffer.signal_after(rhi::Stage::BottomOfPipe, &semaphore, *frame_index);
 
                     unsafe { queue.submit(&[command_buffer]).unwrap() };
-                    handles.window.pre_present_notify();
+                    window.pre_present_notify();
                     swapchain.present(swapchain_image).unwrap();
                     *frame_index += 1;
 
-                    handles.window.request_redraw();
+                    window.request_redraw();
                 }
             }
             _ => {}
