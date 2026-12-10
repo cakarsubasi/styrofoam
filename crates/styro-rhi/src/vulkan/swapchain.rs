@@ -66,7 +66,6 @@ pub struct Swapchain {
     inner: SwapchainHandle,
     // surface associated with this swapchain
     surface: Surface,
-    surface_caps: vk::SurfaceCapabilitiesKHR,
     info: SwapchainInfo,
     resources: PresentationResources,
     frame_index: u64,
@@ -252,7 +251,6 @@ impl Swapchain {
             &self.surface,
             self.inner.swapchain,
             &info,
-            self.surface_caps,
         )?;
         self.info = *info;
         self.inner = swapchain;
@@ -265,10 +263,18 @@ impl Swapchain {
         surface: &Surface,
         old_swapchain: vk::SwapchainKHR,
         info: &SwapchainInfo,
-        surface_caps: vk::SurfaceCapabilitiesKHR,
     ) -> Result<SwapchainHandle, vk::Result> {
         let surface_loader = &surface.surface_loader;
 
+        // Surface extent might have changed
+        let surface_caps = unsafe {
+            surface_loader
+                .get_physical_device_surface_capabilities(device.pdevice, surface.inner)?
+        };
+
+        // Preferred extent is always required on Wayland. On other platforms, the extent might be
+        // configurable, where we would use a valid preferred extent or fixed, in which case, we would
+        // just use the actual surface extent.
         let preferred_extent = vk::Extent2D {
             width: info.preferred_extent[0],
             height: info.preferred_extent[1],
@@ -293,6 +299,9 @@ impl Swapchain {
             vk::PresentModeKHR::FIFO
         };
 
+        let min_image_count = std::cmp::max(info.size + 1, surface_caps.min_image_count);
+        let min_image_count = std::cmp::min(min_image_count, surface_caps.max_image_count);
+
         let swapchain_create_info = vk::SwapchainCreateInfoKHR::default()
             .surface(surface.inner)
             .image_extent(extent)
@@ -307,7 +316,7 @@ impl Swapchain {
             .pre_transform(surface_caps.current_transform)
             .composite_alpha(vk::CompositeAlphaFlagsKHR::OPAQUE) // PRE_MULTIPLIED is funky
             .image_array_layers(1)
-            .min_image_count(info.size + 1)
+            .min_image_count(min_image_count)
             .present_mode(present_mode)
             .clipped(true)
             .old_swapchain(old_swapchain);
@@ -334,19 +343,12 @@ impl Swapchain {
         let swapchain_loader =
             khr::swapchain::Device::load(&device.instance.instance, &device.inner);
 
-        let surface_caps = unsafe {
-            surface
-                .surface_loader
-                .get_physical_device_surface_capabilities(device.pdevice, surface.inner)?
-        };
-
         let swapchain = Self::create_or_recreate_swapchain(
             &swapchain_loader,
             Arc::clone(&device),
             &surface,
             swapchain,
             info,
-            surface_caps,
         )?;
 
         let mut swapchain = Swapchain {
@@ -355,7 +357,6 @@ impl Swapchain {
             surface,
             inner: swapchain,
             resources: PresentationResources::new(),
-            surface_caps,
             frame_index: 0,
             info: *info,
             present_queue,
@@ -425,7 +426,7 @@ impl Swapchain {
                 device.set_object_name(image.inner, &name);
             }
 
-            let acquire_semaphores = (0..swapchain_images.len() - 1)
+            let acquire_semaphores = (0..self.info.size)
                 .map(|_| {
                     device
                         .inner
