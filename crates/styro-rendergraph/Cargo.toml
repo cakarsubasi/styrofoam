@@ -6,6 +6,7 @@ description = "The styrofoam render graph"
 license = "GPL-3.0-or-later"
 
 [dependencies]
+ahash = { workspace = true }
 bytemuck = { workspace = true }
 raw-window-handle = { workspace = true }
 styro-rhi = { workspace = true }
