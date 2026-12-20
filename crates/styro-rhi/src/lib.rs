@@ -80,7 +80,7 @@ pub enum Error {
 /// - Stencil test. See [StencilInfo]
 /// - Depth test. See [DepthStencilInfo]
 #[repr(C)]
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum CompareOp {
     /// Comparison evaluates `false`
     Never = 0,
@@ -105,7 +105,7 @@ pub enum CompareOp {
 /// Specifies what happens to the stencil when the conditions for `fail_op`, `pass_op`, and `depth_fail_op` are met.
 /// See [StencilInfo].
 #[repr(C)]
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum StencilOp {
     /// Keeps the current value
     Keep = 0,
@@ -133,7 +133,7 @@ pub enum StencilOp {
 ///
 /// The stencil test can be dynamically enabled using [CommandRHI::set_depth_stencil_state].
 #[repr(C)]
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct StencilInfo {
     /// Comparison operator used for the stencil test
     pub compare_op: CompareOp,
@@ -172,7 +172,7 @@ impl Default for StencilInfo {
 ///
 /// The depth and stencil tests can be dynamically enabled using [CommandRHI::set_depth_stencil_state].
 #[repr(C)]
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, PartialOrd)]
 pub struct DepthStencilInfo {
     /// Whether depth testing is performed
     pub depth_read: bool,
@@ -211,7 +211,7 @@ impl Default for DepthStencilInfo {
 /// The blend state can be dynamically set using [CommandRHI::set_blend_state]. Alternatively, it can be
 /// baked into a [Pipeline] object with [DeviceRHI::create_graphics_pipeline].
 #[repr(C)]
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum BlendOp {
     /// The source and destination fragments are multiplied with their color factor and added.
     ///
@@ -244,7 +244,7 @@ pub enum BlendOp {
 /// The blend state can be dynamically set using [CommandRHI::set_blend_state]. Alternatively, it can be
 /// baked into a [Pipeline] object with [DeviceRHI::create_graphics_pipeline].
 #[repr(C)]
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum BlendFactor {
     /// `(0, 0, 0)` `0`
     Zero = 0,
@@ -276,7 +276,7 @@ pub enum BlendFactor {
 /// The blend state can be dynamically set using [CommandRHI::set_blend_state]. Alternatively, it can be
 /// baked into a [Pipeline] object with [DeviceRHI::create_graphics_pipeline].
 #[repr(C)]
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct BlendInfo {
     pub color_op: BlendOp,
     pub src_color_factor: BlendFactor,
@@ -290,7 +290,7 @@ pub struct BlendInfo {
 ///
 /// Determines what happens to the contents of an attachment in the beginning of a subpass. See [RenderingInfo].
 #[repr(C)]
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum LoadOp {
     /// Load the previous contents of the image
     Load = 0,
@@ -313,7 +313,7 @@ pub enum LoadOp {
 ///
 /// Determines what happens to the contents of an attachment at the end of a subpass. See [Attachment] and [RenderingInfo].
 #[repr(C)]
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum StoreOp {
     /// Write the result of the render pass into the image
     Store = 0,
@@ -335,7 +335,7 @@ pub enum StoreOp {
 /// Attachment clear value
 ///
 /// See [Attachment] and [RenderingInfo].
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, PartialOrd)]
 pub enum Clear {
     /// Specifies clear value for a color attachment
     Color(f32, f32, f32, f32),
@@ -404,7 +404,7 @@ pub struct RenderingInfo<'a> {
 ///
 /// See [RasterDescription] and [DeviceRHI::create_graphics_pipeline].
 #[repr(C)]
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Topology {
     /// Specifies separate points
     PointList = 0,
@@ -424,7 +424,7 @@ pub enum Topology {
 ///
 /// See [RasterDescription] and [DeviceRHI::create_graphics_pipeline]
 #[repr(C)]
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Cull {
     /// Triangles have a counter-clockwise order, cull the back face
     CCW,
@@ -440,7 +440,7 @@ pub enum Cull {
 
 /// Number of samples per pixel for multisampled images
 #[repr(C)]
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]
 pub enum SampleCount {
     /// 1 sample (no multisampling)
     #[default]
@@ -456,7 +456,7 @@ pub enum SampleCount {
 /// Creation info for a raster based graphics pipeline
 ///
 /// See [DeviceRHI::create_graphics_pipeline] and [DeviceRHI::create_meshlet_pipeline].
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct RasterInfo<'a> {
     /// Primitive topology used by the pipeline
     pub topology: Topology,
@@ -511,6 +511,7 @@ impl Default for RasterInfo<'_> {
 ///     entry: c"vertexMain",
 /// };
 /// ```
+#[derive(PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ShaderIR<'a> {
     /// A slice of SPIR-V bytes.
     pub bytes: &'a [u32],
@@ -529,7 +530,7 @@ pub struct ShaderIR<'a> {
 ///
 /// See [DeviceRHI::create_buffer]
 #[repr(C)]
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Memory {
     /// Buffer memory will be writable from the host
     ///
@@ -560,6 +561,7 @@ pub enum Memory {
 
 /// Which memory location to invalidate when calling [DeviceRHI::invalidate_memory_region]
 #[repr(C)]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum MemoryLocation {
     /// Invalidate host memory
     ///
@@ -575,7 +577,7 @@ pub enum MemoryLocation {
 ///
 /// See [DeviceRHI::create_buffer]
 #[repr(C)]
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum BufferUsage {
     /// Buffer memory is suitable for most usage
     ///
@@ -601,7 +603,7 @@ pub enum BufferUsage {
 ///
 /// Used with [DeviceRHI::create_buffer].
 #[repr(C)]
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct BufferInfo {
     /// Type of memory requested
     pub memory: Memory,
@@ -615,7 +617,7 @@ pub struct BufferInfo {
 ///
 /// See [DeviceRHI::create_image]
 #[repr(C)]
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum ImageUsage {
     /// Image is suitable for any usages suitable for its format
     #[default]
@@ -630,7 +632,7 @@ pub enum ImageUsage {
 ///
 /// See [DeviceRHI::create_image]
 #[repr(C)]
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum ImageType {
     /// Image is 1-dimensional
     Type1D = 0,
@@ -644,7 +646,7 @@ pub enum ImageType {
 ///
 /// See [DeviceRHI::create_image].
 #[repr(C)]
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ImageInfo {
     /// Dimensionality of the image
     pub ty: ImageType,
@@ -683,7 +685,7 @@ impl Default for ImageInfo {
 ///
 /// See [SamplerInfo].
 #[repr(C)]
-#[derive(Debug, Clone, Copy, Hash, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Hash, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Filter {
     /// Nearest filtering
     ///
@@ -699,7 +701,7 @@ pub enum Filter {
 ///
 /// See [SamplerInfo].
 #[repr(C)]
-#[derive(Debug, Clone, Copy, Hash, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Hash, PartialEq, Eq, PartialOrd, Ord)]
 pub enum MipmapMode {
     /// Nearest filtering
     ///
@@ -717,7 +719,7 @@ pub enum MipmapMode {
 ///
 /// See [SamplerInfo].
 #[repr(C)]
-#[derive(Debug, Clone, Copy, Default, Hash, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, Hash, PartialEq, Eq, PartialOrd, Ord)]
 pub enum SamplerAddressMode {
     /// Image will repeat
     ///
@@ -758,7 +760,7 @@ pub enum SamplerAddressMode {
 /// - `anisotropy` should be between 0 and 16
 /// - `lod_bias` should be less than 15
 /// - `lod_range[0]` should be less than or equal to `lod_range[1]`
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, PartialEq, PartialOrd)]
 pub struct SamplerInfo {
     /// Magnification filter for lookups
     pub mag_filter: Filter,
@@ -799,7 +801,7 @@ impl Default for SamplerInfo {
 ///
 /// See [DeviceRHI::get_image_descriptor].
 #[repr(C, align(32))]
-#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ImageDescriptor {
     /// Raw data for an image descriptor
     ///
@@ -811,7 +813,7 @@ pub struct ImageDescriptor {
 ///
 /// See [DeviceRHI::get_sampler_descriptor].
 #[repr(C, align(32))]
-#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct SamplerDescriptor {
     /// Raw data for an immutable sampler descriptor
     ///
@@ -828,6 +830,7 @@ type UVec3 = [u32; 3];
 /// and things are only made `VK_SHARING_MODE_CONCURRENT` when this is needed. I will almost certainly never expose
 /// queue ownership transfers.
 #[repr(C)]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum QueueType {
     /// A queue that supports graphics, compute, and copy operations.
     Graphics, // Graphics, Compute, and Copy
@@ -1175,7 +1178,7 @@ pub trait QueueRHI {
 /// queue submissions and with the host. See [CommandRHI::barrier] and [CommandRHI::image_barrier] for synchronization
 /// within a command buffer.
 #[repr(C)]
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Stage {
     /// No stage
     None,
@@ -1258,6 +1261,7 @@ pub enum Stage {
 ///
 ///
 #[repr(C)]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Hazard {
     None,
     /// Indirect dispatch/draw buffer write-read hazard
