@@ -15,6 +15,7 @@ use crate::resource::{
 };
 
 //mod caches;
+mod free_list;
 pub mod pass;
 pub mod resource;
 
