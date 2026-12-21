@@ -285,33 +285,43 @@ typedef enum StyImageUsage {
   STY_IMAGE_USAGE_TRANSIENT_ATTACHMENT,
 } StyImageUsage;
 
-typedef enum StyStage {
-  STY_STAGE_NONE,
-  STY_STAGE_TOP_OF_PIPE,
-  STY_STAGE_DRAW_INDIRECT,
-  STY_STAGE_VERTEX_SHADER,
-  STY_STAGE_FRAGMENT_SHADER,
-  STY_STAGE_EARLY_FRAGMENT_TESTS,
-  STY_STAGE_LATE_FRAGMENT_TESTS,
-  STY_STAGE_COLOR_ATTACHMENT_OUTPUT,
-  STY_STAGE_COMPUTE_SHADER,
-  STY_STAGE_TRANSFER,
-  STY_STAGE_BOTTOM_OF_PIPE,
-  STY_STAGE_ALL_GRAPHICS,
-  STY_STAGE_ALL_COMMANDS,
-  STY_STAGE_HOST,
-  STY_STAGE_COPY,
-  STY_STAGE_RESOLVE,
-  STY_STAGE_BLIT,
-  STY_STAGE_TASK_SHADER,
-  STY_STAGE_MESH_SHADER,
-} StyStage;
+enum StyStage
+#if defined(__cplusplus) || __STDC_VERSION__ >= 202311L
+  : uint64_t
+#endif // defined(__cplusplus) || __STDC_VERSION__ >= 202311L
+ {
+  STY_STAGE_NONE = 0,
+  STY_STAGE_TOP_OF_PIPE = 1,
+  STY_STAGE_DRAW_INDIRECT = 2,
+  STY_STAGE_VERTEX_SHADER = 8,
+  STY_STAGE_FRAGMENT_SHADER = 128,
+  STY_STAGE_EARLY_FRAGMENT_TESTS = 256,
+  STY_STAGE_LATE_FRAGMENT_TESTS = 512,
+  STY_STAGE_COLOR_ATTACHMENT_OUTPUT = 1024,
+  STY_STAGE_COMPUTE_SHADER = 2048,
+  STY_STAGE_TRANSFER = 4096,
+  STY_STAGE_BOTTOM_OF_PIPE = 8192,
+  STY_STAGE_HOST = 16384,
+  STY_STAGE_ALL_GRAPHICS = 32768,
+  STY_STAGE_ALL_COMMANDS = 65536,
+  STY_STAGE_COPY = 4294967296,
+  STY_STAGE_BLIT = 17179869184,
+  STY_STAGE_TASK_SHADER = 524288,
+  STY_STAGE_MESH_SHADER = 1048576,
+};
+#ifndef __cplusplus
+#if __STDC_VERSION__ >= 202311L
+typedef enum StyStage StyStage;
+#else
+typedef uint64_t StyStage;
+#endif // __STDC_VERSION__ >= 202311L
+#endif // __cplusplus
 
 typedef enum StyHazard {
-  STY_HAZARD_NONE,
-  STY_HAZARD_INDIRECT_BUFFER,
-  STY_HAZARD_DESCRIPTOR_HEAP,
-  STY_HAZARD_ALL_ACCESSES,
+  STY_HAZARD_NONE = 0,
+  STY_HAZARD_INDIRECT_BUFFER = 1,
+  STY_HAZARD_DESCRIPTOR_HEAP = 2,
+  STY_HAZARD_ALL_ACCESSES = 4,
 } StyHazard;
 
 typedef enum StyPipelineBindPoint {
@@ -711,17 +721,17 @@ void styCmdBindDescriptorHeap(struct StyCommandBuffer *commandBuffer,
                               struct StyGpuPtr samplerHeap);
 
 void styCmdPipelineBarrier(struct StyCommandBuffer *commandBuffer,
-                           enum StyStage before,
-                           enum StyStage after,
+                           StyStage before,
+                           StyStage after,
                            enum StyHazard hazards);
 
 void styCmdSignalAfter(struct StyCommandBuffer *commandBuffer,
-                       enum StyStage stage,
+                       StyStage stage,
                        struct StySemaphore semaphore,
                        uint64_t value);
 
 void styCmdWaitBefore(struct StyCommandBuffer *commandBuffer,
-                      enum StyStage stage,
+                      StyStage stage,
                       struct StySemaphore semaphore,
                       uint64_t value);
 

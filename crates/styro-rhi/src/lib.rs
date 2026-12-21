@@ -1177,81 +1177,80 @@ pub trait QueueRHI {
 /// Used for synchronization. See [CommandRHI::wait_before] and [CommandRHI::signal_after] for synchronization between
 /// queue submissions and with the host. See [CommandRHI::barrier] and [CommandRHI::image_barrier] for synchronization
 /// within a command buffer.
-#[repr(C)]
+#[repr(u64)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Stage {
     /// No stage
-    None,
+    None = 0x0,
     /// "Stage" before all pipeline stages
     ///
     /// If set to before, equivalent to [Stage::None]. If set to after, equivalent to [Stage::AllCommands].
-    TopOfPipe,
+    TopOfPipe = 0x1,
     /// Stage where indirect draw and indirect dispatch commands are issued
     ///
     /// This happens before [Stage::ComputeShader], [Stage::VertexShader], [Stage::TaskShader], and
     /// [Stage::MeshShader] depending on the pipeline.
-    DrawIndirect,
+    DrawIndirect = 0x2,
     /// Vertex shader stage
     ///
     /// Happens before [Stage::FragmentShader]
-    VertexShader,
+    VertexShader = 0x8,
     /// Fragment or pixel shader stage
     ///
     /// Happens after [Stage::EarlyFragmentTests] and [Stage::VertexShader]. Happens before [Stage::LateFragmentTests]
-    FragmentShader,
+    FragmentShader = 0x80,
     /// The early fragment tests stage
     ///
     /// This stage includes depth and stencil tests before fragment shading and depth/stencil load operations.
     ///
     /// Happens before [Stage::FragmentShader].
-    EarlyFragmentTests,
+    EarlyFragmentTests = 0x100,
     /// The late fragment tests stage
     ///
     /// This stage includes depth and stencil tests after fragment shading and depth/stencil store operations.
     ///
     /// Happens after [Stage::FragmentShader] and before [Stage::ColorAttachmentOutput].
-    LateFragmentTests,
+    LateFragmentTests = 0x200,
     /// Final color output stage
     ///
     /// This stage includes load and store operations for color attachments, blending, and multisample resolve operations.
     ///
     /// Happens after [Stage::LateFragmentTests].
-    ColorAttachmentOutput,
+    ColorAttachmentOutput = 0x400,
     /// Compute shader stage
-    ComputeShader,
+    ComputeShader = 0x800,
     /// Transfer operations stage
     ///
     /// This stage includes [Stage::Copy], [Stage::Resolve], [Stage::Blit] and [Stage::Clear].
-    Transfer,
+    Transfer = 0x1000,
     /// "Stage" after all pipeline stages
     ///
     /// If set to before, equivalent to [Stage::AllCommands], if set to after, equivalent to [Stage::None].
-    BottomOfPipe,
-    /// All graphics commands
-    ///
-    /// [Stage::ColorAttachmentOutput] is the "last" graphics command in a pipeline.
-    AllGraphics,
-    /// All commands that the queue supports
-    AllCommands,
+    BottomOfPipe = 0x2000,
     /// Host reads and writes of device memory
     ///
     /// Not a pipeline stage, but indicates to the device of potential hazards with host memory accesses.
-    Host,
+    Host = 0x4000,
+    /// All graphics commands
+    ///
+    /// [Stage::ColorAttachmentOutput] is the "last" graphics command in a pipeline.
+    AllGraphics = 0x8000,
+    /// All commands that the queue supports
+    AllCommands = 0x10000,
     /// Copy commands
-    Copy,
-    /// Multisample resolve commands
-    Resolve,
+    Copy = 0x100000000,
     /// Blit commands
-    Blit,
+    // TODO: should probably split copy and blit again
+    Blit = 0x400000000,
     /// Task shader stage
     ///
     /// If it exists, happens before [Stage::MeshShader] and is unsequenced relative to other graphics pipeline
     /// stages.
-    TaskShader,
+    TaskShader = 0x00080000,
     /// Mesh shader stage
     ///
     /// Happens before [Stage::FragmentShader] and is unsequenced relative to other graphics pipeline stages.
-    MeshShader,
+    MeshShader = 0x00100000,
 }
 
 /// Pipeline hazard
@@ -1263,21 +1262,25 @@ pub enum Stage {
 #[repr(C)]
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Hazard {
-    None,
+    /// Hazards only based on stage flags
+    ///
+    /// This usually equates to flushing the GPU L2 cache but may have certain additional implications
+    /// depending on the stage flags.
+    None = 0x0,
     /// Indirect dispatch/draw buffer write-read hazard
     ///
     /// Indicates to the GPU that any indirect dispatches must wait until source writes to indirect buffers
     /// are made available. You will most likely use this with ([Stage::ComputeShader], [Stage::ComputeShader])
     /// or ([Stage::ComputeShader], [Stage::DrawIndirect]).
-    IndirectBuffer,
+    IndirectBuffer = 0x1,
     /// Descriptor heap write-read hazard
     ///
     /// Indicates that the source stage (usually [Stage::ComputeShader]) writes to the descriptor heap.
-    DescriptorHeap,
+    DescriptorHeap = 0x2,
     /// Flush all caches
     ///
     /// You should probably never use this, but it might be useful to check if the RHI has potential sync bugs.
-    AllAccesses,
+    AllAccesses = 0x4,
 }
 
 pub type PushData<'a> = &'a [u8];

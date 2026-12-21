@@ -209,7 +209,6 @@ impl From<Stage> for vk::PipelineStageFlags2 {
             Stage::AllCommands => vk::PipelineStageFlags2::ALL_COMMANDS,
             Stage::Host => vk::PipelineStageFlags2::HOST,
             Stage::Copy => vk::PipelineStageFlags2::COPY,
-            Stage::Resolve => vk::PipelineStageFlags2::RESOLVE,
             Stage::Blit => vk::PipelineStageFlags2::BLIT,
             Stage::TaskShader => vk::PipelineStageFlags2::TASK_SHADER_EXT,
             Stage::MeshShader => vk::PipelineStageFlags2::MESH_SHADER_EXT,
