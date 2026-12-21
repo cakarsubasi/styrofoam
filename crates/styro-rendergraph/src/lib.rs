@@ -1,17 +1,15 @@
+use ahash::AHashMap;
 use bytemuck::NoUninit;
 use raw_window_handle::{RawDisplayHandle, RawWindowHandle};
-use std::{
-    any::Any,
-    collections::BTreeMap,
-    marker::PhantomData,
-    ops::{Deref, DerefMut},
-    ptr::swap,
-};
+use std::{marker::PhantomData, range::Range};
 use styro_rhi::{self as rhi, SwapchainDeviceRHI, SwapchainRHI, traits::*};
 
-use crate::resource::{
-    BufferDesc, BufferHandle, ImageDesc, ImageHandle, LogicalResource, LogicalResourceDescriptor,
-    Res, ResourceKind, ResourceUsage, Sampler, get_usage,
+use crate::{
+    free_list::FreeList,
+    resource::{
+        BufferHandle, ImageHandle, LogicalResource, LogicalResourceDescriptor, Res, ResourceKind,
+        ResourceUsage, Sampler,
+    },
 };
 
 //mod caches;
@@ -19,116 +17,20 @@ mod free_list;
 pub mod pass;
 pub mod resource;
 
-type PassIndex = usize;
-type ResIndex = usize;
-
-// Derive already gives the right order
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-struct EdgeKey {
-    start: usize,
-    end: usize,
+struct Caches {
+    transient_caches: Vec<GraphResources>,
+    persistent_cache: GraphResources,
 }
 
-pub struct IndexedVec<Idx, Key> {
-    vec: Vec<Key>,
-    _marker: PhantomData<fn() -> Idx>,
-}
-
-impl<Idx, Key> IndexedVec<Idx, Key> {
-    pub fn new() -> Self {
+impl Caches {
+    fn new(frames_in_flight: u32) -> Self {
         Self {
-            vec: vec![],
-            _marker: PhantomData,
+            transient_caches: (0..frames_in_flight)
+                .into_iter()
+                .map(|frame| GraphResources::new(frame as usize * 400))
+                .collect(),
+            persistent_cache: GraphResources::new(0),
         }
-    }
-}
-
-impl<Idx, Key> DerefMut for IndexedVec<Idx, Key> {
-    fn deref_mut(&mut self) -> &mut Self::Target {
-        &mut self.vec
-    }
-}
-
-impl<Idx, Key> Deref for IndexedVec<Idx, Key> {
-    type Target = Vec<Key>;
-
-    fn deref(&self) -> &Self::Target {
-        &self.vec
-    }
-}
-
-struct Dependency {
-    input_dependency: (),
-    output_dependency: (),
-}
-
-type GraphEdges = BTreeMap<EdgeKey, Dependency>;
-
-#[derive(Clone, Copy)]
-pub(crate) struct BufferRef {
-    buffer: rhi::GpuPtr,
-}
-
-#[derive(Clone, Copy)]
-pub(crate) struct ImageRef {
-    image: rhi::GpuPtr,
-    properties: rhi::ImageInfo,
-}
-
-pub(crate) struct GraphResources {
-    buffers: Vec<BufferRef>, // Res<BufferHandle>::id -> Buffer
-    images: Vec<ImageRef>,   // Res<ImageHandle>::id -> Image
-}
-
-pub(crate) struct ImageHeap {}
-
-impl GraphResources {
-    pub fn new() -> Self {
-        Self {
-            buffers: vec![],
-            images: vec![],
-        }
-    }
-
-    pub fn new_buffer(&mut self, device: &mut rhi::Device, desc: &BufferDesc) -> PhysicalId {
-        let buffer = device.create_buffer(&rhi::BufferInfo {
-            memory: desc.location,
-            size: desc.size as u64,
-            usage: rhi::BufferUsage::General,
-        });
-        let idx = self.buffers.len();
-        self.buffers.push(BufferRef { buffer });
-        let device_addr = device.buffer_device_addr(buffer);
-        todo!()
-    }
-
-    pub fn new_image(&mut self, device: &mut rhi::Device, desc: &ImageDesc) -> PhysicalId {
-        let image_info = rhi::ImageInfo {
-            ty: todo!(),
-            dimensions: todo!(),
-            mip_count: todo!(),
-            layer_count: todo!(),
-            sample_count: todo!(),
-            format: todo!(),
-            usage: todo!(),
-        };
-        let image = device.create_image(&image_info);
-        let idx = self.images.len();
-        self.images.push(ImageRef {
-            image,
-            properties: image_info,
-        });
-        todo!()
-    }
-
-    pub fn new_external_image(&mut self, image: rhi::GpuPtr) -> PhysicalId {
-        let idx = self.images.len();
-        // TODO: I need to differentiate between persistent resources, external resources, and transient resources
-        self.images.push(ImageRef {
-            image,
-            properties: rhi::ImageInfo::default(),
-        });
-        todo!()
     }
 }
 
@@ -136,65 +38,284 @@ pub struct RenderGraph {
     device: rhi::Device,
     graphics_queue: rhi::Queue,
     swapchain: rhi::Swapchain,
-    caches: Vec<GraphResources>,
+    caches: Caches,
     frame_index: u64,
-}
-
-enum Producer {
-    Pass { pass_index: usize },
-    External,
+    semaphore: rhi::Semaphore,
 }
 
 type PhysicalId = usize;
+type PersistentId = usize;
+type PassId = usize;
+
+enum Producer {
+    Pass { pass_index: PassId },
+    External,
+}
 
 struct ResourceNode {
     kind: ResourceKind,
+    /// Pass that produced this resource
     producer: Producer,
+    /// Passes that consume this resource
+    // TODO: small vec, custom allocator, or range argument
+    consumers: Vec<PassId>,
+    /// persistent resource id
+    ///
+    /// Used to persist data between frames
+    persist: Option<PersistentId>,
+    /// physical resource id
+    ///
+    /// Starts out as None and is populated during compilation
     physical: Option<PhysicalId>,
 }
 
+struct Pass<'graph, 'frame> {
+    label: Option<&'static str>,
+    // actual pass to be recorded
+    pass: Box<dyn FnOnce(PassContext<'graph, '_>) + 'frame>,
+    // indexes into the resources vec
+    outputs: Range<usize>,
+    // number of non-external inputs
+    input_num: usize,
+    // Topological ordering in the frame
+    pass_index: usize,
+}
+
+impl<'graph, 'frame> Pass<'graph, 'frame> {
+    fn new(
+        pass: impl FnOnce(PassContext<'graph, '_>) + 'frame,
+        outputs: Range<usize>,
+        input_num: usize,
+    ) -> Self {
+        Self {
+            label: None,
+            pass: Box::new(pass),
+            outputs,
+            input_num,
+            pass_index: 0,
+        }
+    }
+}
+
+fn topological_sort(passes: &mut [Pass<'_, '_>], resources: &mut [ResourceNode]) -> Vec<usize> {
+    // Determine passes with no or only external dependencies
+    let mut input_passes = vec![];
+    for (idx, pass) in passes.iter().enumerate() {
+        if pass.input_num == 0 {
+            input_passes.push(idx);
+        }
+    }
+
+    // Perform topological sort through a priority queue
+    // TODO: does this ensure every node is included in the end?
+    // TODO: also, passes might be included multiple times potentially
+    let mut sorted = vec![];
+    let mut sort_index = 0;
+    let mut prio_queue = input_passes;
+    while let Some(pass_id) = prio_queue.pop() {
+        // We remove the node from the graph and add its ordering
+        sorted.push(pass_id);
+        passes[pass_id].pass_index = sort_index;
+        sort_index += 1;
+
+        // Then decrement the input dependencies of every output node
+        let outputs = resources[passes[pass_id].outputs]
+            .iter()
+            .map(|res| res.consumers.iter())
+            .flatten();
+        for &pass_id in outputs {
+            passes[pass_id].input_num -= 1;
+        }
+
+        // The passes with 0 input dependencies become the new starting nodes
+        let next_outputs = resources[passes[pass_id].outputs]
+            .iter()
+            .flat_map(|res| res.consumers.iter())
+            .filter(|&&pass_id| passes[pass_id].input_num == 0);
+        prio_queue.extend(next_outputs);
+    }
+    // All passes must be included in our sort order and we must not repeat passes
+    // TODO: add better diagnostics
+    assert_eq!(sorted.len(), passes.len(), "cycle detected.");
+
+    // Then we can use the built in stable sort to get the topological order
+    passes.sort_by(|a, b| a.pass_index.cmp(&b.pass_index));
+    // The sorted array now contains a mapping from the current pass indices to the original indices
+    sorted
+}
+
+enum PhysicalResource {
+    Buffer {
+        owner: rhi::GpuPtr,
+        bda: u64,
+    },
+    Image {
+        owner: rhi::GpuImage,
+        heap_idx: usize,
+    },
+}
+
+struct ObjRef {
+    idx: usize,
+    generation: usize,
+}
+
+struct GraphResources {
+    mapping: AHashMap<ResourceKind, Vec<ObjRef>>,
+    resources: FreeList<PhysicalResource>,
+    heap_assignment: FreeList<()>,
+    image_heap_offset: usize,
+    generation: usize,
+}
+
+impl GraphResources {
+    fn new(image_heap_offset: usize) -> Self {
+        Self {
+            mapping: AHashMap::new(),
+            resources: FreeList::new(),
+            heap_assignment: FreeList::new(),
+            image_heap_offset,
+            generation: 0,
+        }
+    }
+
+    fn insert_external(
+        &mut self,
+        node: &mut ResourceNode,
+        physical: PhysicalResource,
+    ) -> PhysicalId {
+        let physical_id = self.resources.insert(physical);
+        node.physical = Some(physical_id);
+        self.mapping.insert(
+            node.kind,
+            vec![ObjRef {
+                idx: physical_id,
+                generation: self.generation,
+            }],
+        );
+        physical_id
+    }
+
+    fn get_or_create(&mut self, device: &mut rhi::Device, node: &mut ResourceNode) -> PhysicalId {
+        if let Some(objs) = self.mapping.get_mut(&node.kind) {
+            let previous_maybe = objs
+                .iter_mut()
+                .find(|obj| obj.generation != self.generation);
+
+            if let Some(obj) = previous_maybe {
+                obj.generation = self.generation;
+                node.physical = Some(obj.idx);
+                return obj.idx;
+            }
+        }
+        // slow path
+        let resource = match &node.kind {
+            ResourceKind::Buffer(buffer_desc) => {
+                let buffer = device.create_buffer(&rhi::BufferInfo {
+                    memory: buffer_desc.location,
+                    size: buffer_desc.size as u64,
+                    usage: rhi::BufferUsage::General,
+                });
+                let bda = device.buffer_device_addr(buffer);
+                PhysicalResource::Buffer { owner: buffer, bda }
+            }
+            ResourceKind::Image(image_desc) => {
+                let image = device.create_image(&image_desc.desc);
+                let heap_idx = self.heap_assignment.insert(());
+                let heap_idx = self.image_heap_offset + heap_idx;
+                device.write_sampled_image_descriptor(heap_idx, image);
+                device.write_storage_image_descriptor(heap_idx, image);
+                PhysicalResource::Image {
+                    owner: image,
+                    heap_idx,
+                }
+            }
+            _ => unreachable!(),
+        };
+        let physical_id = self.resources.insert(resource);
+        node.physical = Some(physical_id);
+        match self.mapping.get_mut(&node.kind) {
+            Some(objs) => {
+                objs.push(ObjRef {
+                    idx: physical_id,
+                    generation: self.generation,
+                });
+            }
+            None => {
+                self.mapping.insert(
+                    node.kind,
+                    vec![ObjRef {
+                        idx: physical_id,
+                        generation: self.generation,
+                    }],
+                );
+            }
+        };
+        physical_id
+    }
+
+    fn get_resource(&self, id: usize) -> Option<&PhysicalResource> {
+        self.resources.get(id)
+    }
+
+    fn increment_generation(&mut self) {
+        self.generation += 1;
+    }
+
+    fn garbage_collect(&mut self, device: &mut rhi::Device, generation_diff: usize) {
+        for resource in self
+            .mapping
+            .values()
+            .flatten()
+            .filter(|info| info.generation + generation_diff <= self.generation)
+            .map(|info| self.resources.remove(info.idx))
+        {
+            match resource {
+                PhysicalResource::Buffer { owner, bda: _ } => unsafe {
+                    device.destroy_buffer(owner);
+                },
+                // TODO: free heap_idx as well
+                PhysicalResource::Image { owner, heap_idx } => unsafe {
+                    device.destroy_image(owner);
+                    self.heap_assignment
+                        .remove(heap_idx - self.image_heap_offset);
+                },
+            }
+        }
+    }
+}
+
 pub struct Frame<'graph, 'frame> {
+    frame_in_flight_index: usize,
     graph: &'graph mut RenderGraph,
-    passes: Vec<Box<dyn FnOnce(PassContext<'graph, '_>) + 'frame>>,
+    passes: Vec<Pass<'graph, 'frame>>,
     resources: Vec<ResourceNode>, // Res(id) -> ResourceNode
-    //swapchain_image: Res<ImageHandle>,
-    edges: GraphEdges,
 }
 
 pub struct PassBuilder<'graph, 'frame, 'pass> {
     frame: &'pass mut Frame<'graph, 'frame>,
+    input_refs: usize,
 }
 
 pub struct PassContext<'graph, 'pass> {
     pub command_buffer: &'pass mut rhi::CommandBuffer,
+    frame_in_flight_index: usize,
     graph: &'pass mut RenderGraph,
     resources: &'pass Vec<ResourceNode>,
     _pass: PhantomData<&'graph ()>,
 }
 
 impl<'graph, 'frame, 'pass> PassBuilder<'graph, 'frame, 'pass> {
+    fn pass_id(&self) -> PassId {
+        // This one relies on PassBuilder mutably borrowing Frame, so no new pass builders are
+        // active I think
+        self.frame.passes.len()
+    }
+
     pub fn input_ref<T: LogicalResource>(&mut self, id: Res<T>, usage: impl ResourceUsage) {
-        let Producer::Pass { pass_index: output } = self.frame.resources[id.id].producer else {
-            todo!()
-        };
-        let input = self.frame.passes.len();
-        if let Some(dependency) = self.frame.edges.get_mut(&EdgeKey {
-            start: output,
-            end: input,
-        }) {
-            // merge usages here
-        } else {
-            self.frame.edges.insert(
-                EdgeKey {
-                    start: output,
-                    end: input,
-                },
-                Dependency {
-                    input_dependency: (),
-                    output_dependency: (),
-                },
-            );
-        }
+        let pass_id = self.pass_id();
+        self.input_refs += 1;
+        self.frame.resources[id.id].consumers.push(pass_id);
     }
 
     pub fn output_ref<D: LogicalResourceDescriptor>(
@@ -202,106 +323,35 @@ impl<'graph, 'frame, 'pass> PassBuilder<'graph, 'frame, 'pass> {
         desc: D,
         usage: impl ResourceUsage,
     ) -> Res<D::Resource> {
-        // Fetch the current pass index
-        let producer = Producer::Pass {
-            pass_index: self.frame.passes.len(),
-        };
+        let pass_id = self.pass_id();
         let resource_id = self.frame.resources.len();
         self.frame.resources.push(ResourceNode {
             kind: desc.into_kind(),
-            producer,
+            producer: Producer::Pass {
+                pass_index: pass_id,
+            },
             physical: None,
+            persist: None,
+            consumers: vec![],
         });
-        let usage = get_usage(usage);
-        unsafe {
-            let res = Res::from_idx(resource_id);
-            res
-        }
+        unsafe { Res::from_idx(resource_id) }
     }
 
     pub fn build(self, callback: impl FnOnce(PassContext<'graph, '_>) + 'frame) {
-        self.frame.passes.push(Box::new(callback));
-    }
-}
-
-fn compile<Vertex, Edge>(nodes: &Vec<Vertex>, edges: &BTreeMap<EdgeKey, Edge>) -> Vec<usize> {
-    // Step 1: count incoming edges, nodes without any are the starting nodes
-    // A pass depending on itself is not an ordering constraint
-    let mut in_degree = vec![0usize; nodes.len()];
-    for edge in edges.keys().filter(|e| e.start != e.end) {
-        in_degree[edge.end] += 1;
-    }
-
-    // Min-heap, so that ready nodes keep their declaration order
-    let mut ready: Vec<usize> = in_degree
-        .iter()
-        .filter(|&&degree| degree == 0)
-        .map(|degree| *degree)
-        .collect();
-
-    // Step 2: Reorder (Kahn's algorithm)
-    let mut sorted = Vec::with_capacity(nodes.len());
-
-    while let Some(node) = ready.pop() {
-        sorted.push(node);
-        // Edges are sorted by input pass, so this is every edge leaving `node`
-        for key in edges
-            .range(
-                EdgeKey {
-                    start: node,
-                    end: 0,
-                }..=EdgeKey {
-                    start: node,
-                    end: usize::MAX,
-                },
-            )
-            .map(|(key, _)| key)
-            .filter(|e| e.start != e.end)
-        {
-            in_degree[key.end] -= 1;
-            if in_degree[key.end] == 0 {
-                ready.push(key.end);
-            }
-        }
-    }
-    assert_eq!(
-        sorted.len(),
-        nodes.len(),
-        "render graph contains a dependency cycle"
-    );
-
-    sorted
-}
-
-#[cfg(test)]
-mod tests {
-
-    fn indirect_sort<T>(arr: &mut [T], idxs: &mut [usize]) {
-        let mut a = 0;
-        for _ in 0..(arr.len() - 1) {
-            let b = idxs[a];
-            if a != b {
-                arr.swap(a, b);
-                idxs.swap(a, b);
-            } else {
-                a += 1;
-            }
-        }
-    }
-
-    #[test]
-    fn test() {
-        let mut arr = ['c', 'e', 'b', 'd', 'a', 'g', 'f'];
-
-        indirect_sort(&mut arr, &mut [2, 4, 1, 3, 0, 6, 5]);
-
-        assert_eq!(arr, ['a', 'b', 'c', 'd', 'e', 'f', 'g']);
+        let pass = Box::new(callback);
+        // TODO
+        self.frame
+            .passes
+            .push(Pass::new(pass, Range::from(0..1), 0));
     }
 }
 
 impl<'graph, 'frame> Frame<'graph, 'frame> {
     pub fn new_pass(&mut self, name: &str) -> PassBuilder<'graph, 'frame, '_> {
-        PassBuilder { frame: self }
+        PassBuilder {
+            frame: self,
+            input_refs: 0,
+        }
     }
 
     pub fn sampler(&mut self, info: &rhi::SamplerInfo) -> Sampler {
@@ -312,7 +362,8 @@ impl<'graph, 'frame> Frame<'graph, 'frame> {
     }
 
     pub fn swapchain_image(&self) -> Res<ImageHandle> {
-        todo!()
+        // Safety: we insert the swapchain image to the first slow
+        unsafe { Res::from_idx(0) }
     }
 
     pub fn delete<T: LogicalResource>(&mut self, resource: Res<T>) {
@@ -320,29 +371,57 @@ impl<'graph, 'frame> Frame<'graph, 'frame> {
         //todo!()
     }
 
-    pub fn run(self) {
+    pub fn run(mut self) {
+        let frame_idx = self.graph.frame_index;
+        let frame_in_flight_idx = (frame_idx % FRAMES_IN_FLIGHT as u64) as usize;
+
         let mut passes = self.passes;
         // Compile frame
-        let compiled = compile(&passes, &self.edges);
-        let mut a = 0;
-        for _ in 0..compiled.len() {
-            let b = compiled[a];
-            passes.swap(a, b);
-            a = b;
-        }
+        let _ = topological_sort(&mut passes, &mut self.resources);
+
         // block on completion of frame (n - FRAMES_IN_FLIGHT)
+        let to_wait = frame_idx - FRAMES_IN_FLIGHT as u64;
+        self.graph.semaphore.wait(to_wait);
+
+        // Create or assign resources
+        let transient_cache = &mut self.graph.caches.transient_caches[frame_in_flight_idx];
+        transient_cache.garbage_collect(&mut self.graph.device, FRAMES_IN_FLIGHT as usize + 1);
+        transient_cache.increment_generation();
+        for resource in self
+            .resources
+            .iter_mut()
+            .filter(|res| res.persist.is_none())
+        {
+            transient_cache.get_or_create(&mut self.graph.device, resource);
+        }
+        let persistent_cache = &mut self.graph.caches.persistent_cache;
+        for resource in self
+            .resources
+            .iter_mut()
+            .filter(|res| res.persist.is_some())
+        {
+            persistent_cache.get_or_create(&mut self.graph.device, resource);
+        }
 
         // Perform passes
-        for (idx, pass) in passes.into_iter().enumerate() {
-            let mut command_buffer = self.graph.graphics_queue.begin_recording(0);
-            pass(PassContext {
+        for (_idx, pass) in passes.into_iter().enumerate() {
+            let mut command_buffer = self
+                .graph
+                .graphics_queue
+                .begin_recording(frame_in_flight_idx as u32);
+            (pass.pass)(PassContext {
+                frame_in_flight_index: frame_in_flight_idx,
                 command_buffer: &mut command_buffer,
                 graph: self.graph,
                 resources: &self.resources,
                 _pass: PhantomData,
             });
             // crude but correct after topological sort
-            command_buffer.barrier(rhi::Stage::AllCommands, rhi::Stage::AllCommands);
+            command_buffer.barrier(
+                rhi::Stage::AllCommands,
+                rhi::Stage::AllCommands,
+                rhi::Hazard::None,
+            );
             unsafe {
                 self.graph.graphics_queue.submit(&[command_buffer]).unwrap();
             }
@@ -350,9 +429,9 @@ impl<'graph, 'frame> Frame<'graph, 'frame> {
     }
 }
 
+const FRAMES_IN_FLIGHT: u32 = 2;
 impl<'graph, 'frame> RenderGraph {
     pub fn new(display_handle: RawDisplayHandle, window_handle: RawWindowHandle) -> Self {
-        const FRAMES_IN_FLIGHT: u32 = 2;
         let window_system = rhi::window::WindowSystem::from(display_handle);
         let mut device = rhi::Device::new(&rhi::DeviceCreateInfo {
             device_idx: 0,
@@ -381,30 +460,40 @@ impl<'graph, 'frame> RenderGraph {
                 )
                 .unwrap()
         };
-        let caches = (0..FRAMES_IN_FLIGHT)
-            .into_iter()
-            .map(|_| GraphResources::new())
-            .collect();
+        let caches = Caches::new(FRAMES_IN_FLIGHT);
+        let semaphore = device.create_semaphore(0);
         Self {
             device,
             graphics_queue,
             swapchain,
             caches,
+            semaphore,
             frame_index: 0,
         }
     }
 
     pub fn new_frame(&'graph mut self) -> Frame<'graph, 'frame> {
+        let frame_in_flight_index = (self.frame_index % 2) as usize;
         let swapchain_image = self.swapchain.acquire_next_image().unwrap();
-        let mut resources = &mut self.caches[self.frame_index as usize];
-        //let swapchain_handle = resources.new_external_image(swapchain_image);
+        let transient_cache = &mut self.caches.transient_caches[frame_in_flight_index];
+        let mut swapchain_node = ResourceNode {
+            kind: ResourceKind::SwapchainImage,
+            producer: Producer::External,
+            consumers: vec![],
+            persist: None,
+            physical: None,
+        };
+        let swapchain_physical = PhysicalResource::Image {
+            owner: swapchain_image,
+            heap_idx: 0,
+        };
+        transient_cache.insert_external(&mut swapchain_node, swapchain_physical);
 
         Frame {
+            frame_in_flight_index,
             graph: self,
             passes: vec![],
-            resources: vec![],
-            edges: BTreeMap::new(),
-            //swapchain_image: swapchain_handle,
+            resources: vec![swapchain_node],
         }
     }
 
@@ -419,28 +508,41 @@ pub trait Getter<T> {
 
 impl Getter<BufferHandle> for PassContext<'_, '_> {
     fn get(&self, resource: Res<BufferHandle>) -> BufferHandle {
-        let caches = &self.graph.caches[self.graph.frame_index as usize % self.graph.caches.len()];
+        let caches = &self.graph.caches;
         let node = &self.resources[resource.id];
-        caches.buffers[node.physical.unwrap()];
-        todo!()
+        let cache = if node.persist.is_some() {
+            &caches.persistent_cache
+        } else {
+            &caches.transient_caches[self.frame_in_flight_index]
+        };
+        let res = cache.get_resource(node.physical.unwrap()).unwrap();
+        match res {
+            PhysicalResource::Buffer { owner: _, bda } => BufferHandle::new(*bda),
+            _ => unreachable!(),
+        }
     }
 }
 
 impl Getter<ImageHandle> for PassContext<'_, '_> {
     fn get(&self, resource: Res<ImageHandle>) -> ImageHandle {
-        let caches = &self.graph.caches[self.graph.frame_index as usize % self.graph.caches.len()];
+        let caches = &self.graph.caches;
         let node = &self.resources[resource.id];
-        caches.images[node.physical.unwrap()];
-        todo!()
+        let cache = if node.persist.is_some() {
+            &caches.persistent_cache
+        } else {
+            &caches.transient_caches[self.frame_in_flight_index]
+        };
+        let res = cache.get_resource(node.physical.unwrap()).unwrap();
+        match res {
+            PhysicalResource::Image { owner: _, heap_idx } => ImageHandle {
+                heap_idx: *heap_idx,
+            },
+            _ => unreachable!(),
+        }
     }
 }
 
 impl<'graph, 'pass> PassContext<'graph, 'pass> {
-    //pub fn get<T: 'pass + LogicalResource>(&self, resource: Res<T>) -> T {
-    //    let caches = &self.graph.caches[self.graph.frame_index as usize % self.graph.caches.len()];
-    //    todo!()
-    //}
-
     pub fn copy_to_buffer<T: NoUninit>(&mut self, buffer: Res<BufferHandle>, data: &[T]) {
         let buffer: &mut [u8] = todo!();
         let data_bytes: &[u8] = bytemuck::cast_slice(data);

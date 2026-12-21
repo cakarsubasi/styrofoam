@@ -2,8 +2,6 @@ use std::marker::PhantomData;
 
 use styro_rhi as rhi;
 
-use crate::GraphResources;
-
 pub struct Persistent<T> {
     _marker: PhantomData<fn() -> T>,
 }
@@ -21,9 +19,11 @@ pub trait LogicalResource {
 }
 
 /// Description of a logical resource, as recorded in the graph before any physical allocation
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ResourceKind {
     Buffer(BufferDesc),
     Image(ImageDesc),
+    SwapchainImage,
 }
 
 pub trait LogicalResourceDescriptor {
@@ -86,6 +86,7 @@ impl LogicalResource for BufferHandle {
     type Descriptor = BufferDesc;
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct BufferDesc {
     pub size: u32,
     pub location: rhi::Memory,
@@ -197,7 +198,10 @@ impl LogicalResource for ImageHandle {
     type Descriptor = ImageDesc;
 }
 
-pub struct ImageDesc {}
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub struct ImageDesc {
+    pub(crate) desc: rhi::ImageInfo,
+}
 
 impl LogicalResourceDescriptor for ImageDesc {
     type Resource = ImageHandle;
