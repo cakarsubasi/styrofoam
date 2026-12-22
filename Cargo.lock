@@ -2792,6 +2792,7 @@ dependencies = [
  "image",
  "styro-rendergraph",
  "styro-rhi",
+ "styro-shader-tools",
  "winit",
 ]
 
