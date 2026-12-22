@@ -1,5 +1,5 @@
 use egui_winit::create_window;
-use styro_viewer::renderer::{Renderer, Renderer2, ui::UiData};
+use styro_viewer::renderer::{Renderer2, ui::UiData};
 use winit::{
     application::ApplicationHandler,
     event::WindowEvent,
@@ -55,9 +55,9 @@ impl ApplicationHandler for App {
             let gui_context =
                 egui_winit::State::new(gui_ctx, viewport_id, &window, None, None, None);
             self.renderer = Some(renderer);
+            window.request_redraw();
             self.app_context = Some(AppContext {
                 gui_context,
-                //ui_renderer: UiRenderer::new(),
                 window,
             });
         }
@@ -69,17 +69,16 @@ impl ApplicationHandler for App {
         _window_id: winit::window::WindowId,
         event: winit::event::WindowEvent,
     ) {
-        let app_context = self.app_context.as_ref().unwrap();
+        let app_context = self.app_context.as_mut().unwrap();
         match event {
             WindowEvent::CloseRequested => {
                 event_loop.exit();
             }
             WindowEvent::RedrawRequested => {
-                let app_context = self.app_context.as_mut().unwrap();
                 let renderer = self.renderer.as_mut();
                 let new_input = app_context.gui_context.take_egui_input(&app_context.window);
 
-                let mut ctx = egui::Context::default();
+                let ctx = egui::Context::default();
 
                 let full_output = ctx.run_ui(new_input, |ui| {
                     ui.label("hope this works");
@@ -97,36 +96,13 @@ impl ApplicationHandler for App {
                     renderer.run(ui_data);
                 }
 
-                //if let Some(renderer) = renderer {
-                //    if let Err(err) = renderer.request_redraw() {
-                //        // Window resized, minimized, etc.
-                //        renderer.recreate_swapchain();
-                //        eprintln!("{:?}", err);
-                //    } else {
-                //        app_context.window.request_redraw();
-                //    }
-                //} else {
-                //    app_context.window.request_redraw();
-                //}
-
                 app_context
                     .gui_context
                     .handle_platform_output(&app_context.window, full_output.platform_output);
+
+                app_context.window.request_redraw();
             }
             _ => {}
         }
     }
-}
-
-fn handle_egui(ctx: &mut egui::Context) -> egui::PlatformOutput {
-    let raw_input: egui::RawInput = egui::RawInput::default();
-
-    let full_output = ctx.run_ui(raw_input, |_ctx| {
-        // ui code goes here
-    });
-
-    let platform_output = full_output.platform_output;
-    let _clipped_primitives = ctx.tessellate(full_output.shapes, full_output.pixels_per_point);
-
-    platform_output
 }

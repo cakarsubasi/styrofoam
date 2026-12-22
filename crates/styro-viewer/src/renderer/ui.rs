@@ -38,12 +38,13 @@ struct EguiPush {
 
 pub struct UiRenderer {
     shader: GraphicsPipeline<EguiPush>,
-    textures: HashMap<u64, (Persistent<ImageHandle>, Res<ImageHandle>)>,
+    textures: HashMap<u64, Persistent<ImageHandle>>,
 }
 
 impl UiRenderer {
     pub fn new(device: &mut rhi::Device) -> Self {
-        let mut spv = File::open("res/spirv/egui.spv").unwrap();
+        //include_bytes!(concat!(env!("OUT_DIR"), "/classic/egui.spv"));
+        let mut spv = File::open("res/spirv/classic/egui.spv").unwrap();
         let text = rhi::read_spv(&mut spv).unwrap();
 
         // TODO: simpler initialization
@@ -80,61 +81,71 @@ impl UiRenderer {
 
         for id in textures.free {
             match id {
-                egui::TextureId::User(id) => {
-                    if let Some((_, res)) = self.textures.remove(&id) {
+                egui::TextureId::Managed(id) => {
+                    if let Some(_res) = self.textures.remove(&id) {
                         // Maybe I should do something here...
-                        frame.delete(res);
+                        //frame.delete(res);
                     }
                 }
                 _ => panic!(),
             }
         }
 
-        for (id, update) in textures.set {
-            // TODO: actually is two different sizes
-            let size = update.image.size();
-            let egui::TextureId::User(id) = id else {
-                panic!()
-            };
-            if let Some(_) = update.pos {
-                let (persist, _) = self.textures.get(&id).unwrap();
-                let mut texture_update_pass = frame.new_pass("ui texture update");
-                let texture = texture_update_pass.output_ref(
-                    ImageDesc::sampled_2d(size[0], size[1], rhi::Format::R8G8B8A8_Srgb),
-                    ImageUsage::transfer().persist(&persist),
-                );
+        // TODO: should presumably still feed these?
+        let _outputs: Vec<_> = textures
+            .set
+            .into_iter()
+            .map(|(id, update)| {
+                // TODO: actually is two different sizes
+                let size = update.image.size();
+                let egui::TextureId::Managed(id) = id else {
+                    panic!()
+                };
+                let texture = if let Some(_) = update.pos {
+                    let persist = self.textures.get(&id).unwrap();
+                    let mut texture_update_pass = frame.new_pass("ui texture update");
+                    let texture = texture_update_pass.output_ref(
+                        ImageDesc::sampled_2d(size[0], size[1], rhi::Format::R8G8B8A8_Srgb),
+                        ImageUsage::transfer().persist(&persist),
+                    );
 
-                texture_update_pass.build(move |mut ctx| {
-                    let egui::ImageData::Color(data) = update.image;
-                    ctx.copy_to_image(texture, data.pixels.as_slice() /* ... */);
-                })
-            } else {
-                // Brand new texture
-                let mut texture_upload_pass = frame.new_pass("ui texture upload");
-                let persist = Persistent::new();
-                let texture = texture_upload_pass.output_ref(
-                    ImageDesc::sampled_2d(size[0], size[1], rhi::Format::R8G8B8A8_Srgb),
-                    ImageUsage::transfer().persist(&persist),
-                );
+                    texture_update_pass.build(move |mut ctx| {
+                        let egui::ImageData::Color(data) = update.image;
+                        ctx.copy_to_image(texture, data.pixels.as_slice() /* ... */);
+                    });
+                    texture
+                } else {
+                    // Brand new texture
+                    let mut texture_upload_pass = frame.new_pass("ui texture upload");
+                    let persist = Persistent::new();
+                    let texture = texture_upload_pass.output_ref(
+                        ImageDesc::sampled_2d(size[0], size[1], rhi::Format::R8G8B8A8_Srgb),
+                        ImageUsage::transfer().persist(&persist),
+                    );
 
-                self.textures.insert(id, (persist, texture));
+                    self.textures.insert(id, persist);
 
-                texture_upload_pass.build(move |mut ctx| {
-                    let egui::ImageData::Color(data) = update.image;
-                    ctx.copy_to_image(texture, data.pixels.as_slice() /* ... */)
-                });
-            }
-        }
+                    texture_upload_pass.build(move |mut ctx| {
+                        let egui::ImageData::Color(data) = update.image;
+                        ctx.copy_to_image(texture, data.pixels.as_slice() /* ... */)
+                    });
+                    texture
+                };
+                texture
+            })
+            .collect();
 
         let sampler = frame.sampler(&rhi::SamplerInfo::default());
 
         for prim in triangles {
             match prim.primitive {
                 egui::epaint::Primitive::Mesh(mesh) => {
-                    let egui::TextureId::User(id) = mesh.texture_id else {
+                    let egui::TextureId::Managed(id) = mesh.texture_id else {
                         panic!()
                     };
-                    let &(_, texture) = self.textures.get(&id).unwrap();
+                    let texture = self.textures.get(&id).unwrap();
+                    // TODO: maybe this is an ok API?
+                    let texture = frame.get(texture);
 
                     let mut upload_pass = frame.new_pass("ui upload");
 
