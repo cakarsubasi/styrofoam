@@ -11,6 +11,17 @@ struct VertexOutput {
     uint color;
 };
 
+#ifdef DESCRIPTOR_HEAP
+float4 sample_texture(uint2 id, float2 uv) {
+    return Sampler2D.Handle(id)->Sample(uv);
+}
+#else
+[[vk::binding(0, 0)]] Texture2D textures[];
+[[vk::binding(0, 2)]] SamplerState samplers[];
+float4 sample_texture(uint2 id, float2 uv) {
+    return textures[NonUniformResourceIndex(id.x)].Sample(samplers[NonUniformResourceIndex(id.y)], uv);
+}
+#endif
 
 [shader("vertex")]
 VertexOutput vertMain(
@@ -31,12 +42,11 @@ float4 fragMain(VertexOutput vert,
     uniform VertexInput* vertex_buffer,
     uniform uint2 tex_id,
 ) : SV_TARGET {
-    Sampler2D tex = *Sampler2D.Handle(tex_id);
     int height;
     int width;
     int levels;
 
-    let color = tex.Sample(vert.uv);
+    let color = sample_texture(tex_id, vert.uv);
 
     return vert.color * color;
 }
