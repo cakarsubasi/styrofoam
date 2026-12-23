@@ -2,9 +2,11 @@ use styro_rendergraph::RenderGraph;
 use winit::raw_window_handle::RawDisplayHandle;
 use winit::raw_window_handle::RawWindowHandle;
 
+use crate::renderer::triangle::TriangleRenderer;
 use crate::renderer::ui::UiData;
 use crate::renderer::ui::UiRenderer;
 
+pub mod triangle;
 pub mod ui;
 
 pub struct Renderer2 {
@@ -18,7 +20,8 @@ impl Renderer2 {
         let mut render_graph = RenderGraph::new(raw_display_handle, raw_window_handle);
 
         let persistent_renderers = PersistentRenderers {
-            ui: UiRenderer::new(render_graph.device_mut()),
+            _ui: UiRenderer::new(render_graph.device_mut()),
+            triangle: TriangleRenderer::new(render_graph.device_mut()),
         };
 
         Self {
@@ -27,19 +30,20 @@ impl Renderer2 {
         }
     }
 
-    pub fn run(&mut self, ui_data: UiData) {
+    pub fn run(&mut self, _ui_data: UiData) {
         let mut frame = self.render_graph.new_frame();
 
         let swapchain_image = frame.swapchain_image();
 
         self.persistent_renderers
-            .ui
-            .run(&mut frame, swapchain_image, ui_data);
+            .triangle
+            .run(&mut frame, swapchain_image);
 
         frame.run();
     }
 }
 
 pub struct PersistentRenderers {
-    ui: UiRenderer,
+    triangle: TriangleRenderer,
+    _ui: UiRenderer,
 }
