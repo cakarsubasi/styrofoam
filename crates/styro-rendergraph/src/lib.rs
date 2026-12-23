@@ -2,13 +2,15 @@ use ahash::AHashMap;
 use bytemuck::NoUninit;
 use raw_window_handle::{RawDisplayHandle, RawWindowHandle};
 use std::{marker::PhantomData, range::Range};
-use styro_rhi::{self as rhi, SwapchainDeviceRHI, SwapchainRHI, traits::*};
+use styro_rhi::{
+    self as rhi, SwapchainDeviceRHI, SwapchainRHI, traits::*, window::SwapchainCommandRHI,
+};
 
 use crate::{
     free_list::FreeList,
     resource::{
-        BufferHandle, ImageHandle, LogicalResource, LogicalResourceDescriptor, Res, ResourceKind,
-        ResourceUsage, Sampler,
+        BufferHandle, ImageHandle, LogicalResource, LogicalResourceDescriptor, Persistent, Res,
+        ResourceKind, ResourceUsage, Sampler,
     },
 };
 
@@ -124,7 +126,10 @@ fn topological_sort(passes: &mut [Pass<'_, '_>], resources: &mut [ResourceNode])
             .map(|res| res.consumers.iter())
             .flatten();
         for &pass_id in outputs {
-            passes[pass_id].input_num -= 1;
+            passes[pass_id]
+                .input_num
+                .checked_sub(1)
+                .expect("There is a cycle in the render graph");
         }
 
         // The passes with 0 input dependencies become the new starting nodes
@@ -162,7 +167,7 @@ struct ObjRef {
 
 struct GraphResources {
     mapping: AHashMap<ResourceKind, Vec<ObjRef>>,
-    resources: FreeList<PhysicalResource>,
+    resources: FreeList<PhysicalResource>, // ResourceNode.physical_id -> PhysicalResource
     heap_assignment: FreeList<()>,
     image_heap_offset: usize,
     generation: usize,
@@ -194,6 +199,17 @@ impl GraphResources {
             }],
         );
         physical_id
+    }
+
+    // TODO: this seems to be required, but I need a less hacky
+    // way of actually using it.
+    fn remove_external(&mut self, kind: ResourceKind, physical_id: usize) {
+        self.resources.remove(physical_id);
+        self.mapping.get_mut(&kind).map(|v| {
+            v.iter()
+                .position(|obj| obj.idx == physical_id)
+                .map(|pos| v.swap_remove(pos));
+        });
     }
 
     fn get_or_create(&mut self, device: &mut rhi::Device, node: &mut ResourceNode) -> PhysicalId {
@@ -286,7 +302,6 @@ impl GraphResources {
 }
 
 pub struct Frame<'graph, 'frame> {
-    frame_in_flight_index: usize,
     graph: &'graph mut RenderGraph,
     passes: Vec<Pass<'graph, 'frame>>,
     resources: Vec<ResourceNode>, // Res(id) -> ResourceNode
@@ -331,7 +346,7 @@ impl<'graph, 'frame, 'pass> PassBuilder<'graph, 'frame, 'pass> {
                 pass_index: pass_id,
             },
             physical: None,
-            persist: None,
+            persist: usage.persist_id(),
             consumers: vec![],
         });
         unsafe { Res::from_idx(resource_id) }
@@ -356,9 +371,20 @@ impl<'graph, 'frame> Frame<'graph, 'frame> {
 
     pub fn sampler(&mut self, info: &rhi::SamplerInfo) -> Sampler {
         let device = &mut self.graph.device;
-        let descriptor = device.get_sampler_descriptor(info);
+        device.write_sampler_descriptor(0, info);
         // TODO: get samplers done
         unsafe { Sampler::from_idx(0) }
+    }
+
+    // TODO: we need a way to map persistent ids to logical resource ids
+    // (which are all technically transient ids). Presumably, these will all have
+    // an "external" producer and will just be added to the list if they do not exist
+    // I might also switch to a free list rather than monotonic counter for persistent
+    // data.
+    pub fn get(&self, persistent: &Persistent<ImageHandle>) -> Res<ImageHandle> {
+        // hmmm...
+        let _persistent_cache = &self.graph.caches.persistent_cache;
+        todo!()
     }
 
     pub fn swapchain_image(&self) -> Res<ImageHandle> {
@@ -371,17 +397,31 @@ impl<'graph, 'frame> Frame<'graph, 'frame> {
         //todo!()
     }
 
+    fn get_swapchain_image_physical_resource(&self) -> rhi::GpuImage {
+        let frame_idx = self.graph.frame_index;
+        let frame_in_flight_idx = (frame_idx % FRAMES_IN_FLIGHT as u64) as usize;
+        let swapchain_image = self.swapchain_image();
+        let swapchain_image = self.graph.caches.transient_caches[frame_in_flight_idx]
+            .get_resource(swapchain_image.id);
+        let swapchain_image =
+            if let Some(PhysicalResource::Image { owner, heap_idx: _ }) = swapchain_image {
+                *owner
+            } else {
+                unreachable!()
+            };
+        swapchain_image
+    }
+
     pub fn run(mut self) {
         let frame_idx = self.graph.frame_index;
         let frame_in_flight_idx = (frame_idx % FRAMES_IN_FLIGHT as u64) as usize;
 
+        let swapchain_image = self.get_swapchain_image_physical_resource();
         let mut passes = self.passes;
         // Compile frame
         let _ = topological_sort(&mut passes, &mut self.resources);
 
         // block on completion of frame (n - FRAMES_IN_FLIGHT)
-        let to_wait = frame_idx - FRAMES_IN_FLIGHT as u64;
-        self.graph.semaphore.wait(to_wait);
 
         // Create or assign resources
         let transient_cache = &mut self.graph.caches.transient_caches[frame_in_flight_idx];
@@ -402,13 +442,13 @@ impl<'graph, 'frame> Frame<'graph, 'frame> {
         {
             persistent_cache.get_or_create(&mut self.graph.device, resource);
         }
-
         // Perform passes
+        let mut command_buffer = self
+            .graph
+            .graphics_queue
+            .begin_recording(frame_in_flight_idx as u32);
+        command_buffer.begin_presenting(swapchain_image);
         for (_idx, pass) in passes.into_iter().enumerate() {
-            let mut command_buffer = self
-                .graph
-                .graphics_queue
-                .begin_recording(frame_in_flight_idx as u32);
             (pass.pass)(PassContext {
                 frame_in_flight_index: frame_in_flight_idx,
                 command_buffer: &mut command_buffer,
@@ -422,10 +462,20 @@ impl<'graph, 'frame> Frame<'graph, 'frame> {
                 rhi::Stage::AllCommands,
                 rhi::Hazard::None,
             );
-            unsafe {
-                self.graph.graphics_queue.submit(&[command_buffer]).unwrap();
-            }
         }
+        command_buffer.signal_after(rhi::Stage::AllCommands, &self.graph.semaphore, frame_idx);
+        unsafe {
+            self.graph.graphics_queue.submit(&[command_buffer]).unwrap();
+        }
+        self.graph.swapchain.present(swapchain_image).unwrap();
+        // TODO: required else we leak 1 entry per frame
+        // quickly blowing up host memory usage, but this should be handled more elegantly
+        let transient_cache = &mut self.graph.caches.transient_caches[frame_in_flight_idx];
+        transient_cache.remove_external(
+            ResourceKind::SwapchainImage,
+            self.resources[0].physical.unwrap(),
+        );
+        self.graph.frame_index += 1;
     }
 }
 
@@ -435,10 +485,12 @@ impl<'graph, 'frame> RenderGraph {
         let window_system = rhi::window::WindowSystem::from(display_handle);
         let mut device = rhi::Device::new(&rhi::DeviceCreateInfo {
             device_idx: 0,
+            // TODO: use actually available features and filter
+            // sets of passes relying on specific features (particularly mesh shaders and ray tracing shaders)
             device_features: rhi::DeviceFeatures {
-                descriptor_heap: true,
-                dynamic_blend_state: true,
-                mesh_shader: true,
+                descriptor_heap: false,
+                dynamic_blend_state: false,
+                mesh_shader: false,
                 ..Default::default()
             },
             presentation: Some(window_system),
@@ -446,6 +498,11 @@ impl<'graph, 'frame> RenderGraph {
         // TODO: multiple queues
         let graphics_queue = device.create_queue(rhi::QueueType::Graphics, FRAMES_IN_FLIGHT * 4, 8);
         // TODO: swapchain extents, and better format selection
+        let format = if cfg!(target_os = "macos") {
+            rhi::Format::B8G8R8A8_Unorm
+        } else {
+            rhi::Format::R8G8B8A8_Unorm
+        };
         let swapchain = unsafe {
             device
                 .create_swapchain(
@@ -453,7 +510,7 @@ impl<'graph, 'frame> RenderGraph {
                     &rhi::WindowSystemData::from_raw_handles(display_handle, window_handle),
                     &rhi::SwapchainInfo {
                         size: FRAMES_IN_FLIGHT,
-                        format: rhi::Format::R8G8B8A8_Srgb,
+                        format,
                         color_space: rhi::ColorSpace::SrgbNonlinear,
                         preferred_extent: [0, 0],
                     },
@@ -468,11 +525,18 @@ impl<'graph, 'frame> RenderGraph {
             swapchain,
             caches,
             semaphore,
-            frame_index: 0,
+            // Semaphore starts at 0, so first frame index must be 1
+            frame_index: 1,
         }
     }
 
     pub fn new_frame(&'graph mut self) -> Frame<'graph, 'frame> {
+        // TODO: should this be here or in run/finish?
+        let frame_idx = self.frame_index;
+        if frame_idx > FRAMES_IN_FLIGHT as u64 {
+            let to_wait = frame_idx - FRAMES_IN_FLIGHT as u64;
+            self.semaphore.wait(to_wait);
+        }
         let frame_in_flight_index = (self.frame_index % 2) as usize;
         let swapchain_image = self.swapchain.acquire_next_image().unwrap();
         let transient_cache = &mut self.caches.transient_caches[frame_in_flight_index];
@@ -487,10 +551,9 @@ impl<'graph, 'frame> RenderGraph {
             owner: swapchain_image,
             heap_idx: 0,
         };
-        transient_cache.insert_external(&mut swapchain_node, swapchain_physical);
+        let _physical = transient_cache.insert_external(&mut swapchain_node, swapchain_physical);
 
         Frame {
-            frame_in_flight_index,
             graph: self,
             passes: vec![],
             resources: vec![swapchain_node],
@@ -508,14 +571,7 @@ pub trait Getter<T> {
 
 impl Getter<BufferHandle> for PassContext<'_, '_> {
     fn get(&self, resource: Res<BufferHandle>) -> BufferHandle {
-        let caches = &self.graph.caches;
-        let node = &self.resources[resource.id];
-        let cache = if node.persist.is_some() {
-            &caches.persistent_cache
-        } else {
-            &caches.transient_caches[self.frame_in_flight_index]
-        };
-        let res = cache.get_resource(node.physical.unwrap()).unwrap();
+        let res = self.get_backing(resource);
         match res {
             PhysicalResource::Buffer { owner: _, bda } => BufferHandle::new(*bda),
             _ => unreachable!(),
@@ -525,14 +581,7 @@ impl Getter<BufferHandle> for PassContext<'_, '_> {
 
 impl Getter<ImageHandle> for PassContext<'_, '_> {
     fn get(&self, resource: Res<ImageHandle>) -> ImageHandle {
-        let caches = &self.graph.caches;
-        let node = &self.resources[resource.id];
-        let cache = if node.persist.is_some() {
-            &caches.persistent_cache
-        } else {
-            &caches.transient_caches[self.frame_in_flight_index]
-        };
-        let res = cache.get_resource(node.physical.unwrap()).unwrap();
+        let res = self.get_backing(resource);
         match res {
             PhysicalResource::Image { owner: _, heap_idx } => ImageHandle {
                 heap_idx: *heap_idx,
@@ -543,6 +592,18 @@ impl Getter<ImageHandle> for PassContext<'_, '_> {
 }
 
 impl<'graph, 'pass> PassContext<'graph, 'pass> {
+    fn get_backing<T>(&self, resource: Res<T>) -> &PhysicalResource {
+        let caches = &self.graph.caches;
+        let node = &self.resources[resource.id];
+        let cache = if node.persist.is_some() {
+            &caches.persistent_cache
+        } else {
+            &caches.transient_caches[self.frame_in_flight_index]
+        };
+        let res = cache.get_resource(node.physical.unwrap()).unwrap();
+        res
+    }
+
     pub fn copy_to_buffer<T: NoUninit>(&mut self, buffer: Res<BufferHandle>, data: &[T]) {
         let buffer: &mut [u8] = todo!();
         let data_bytes: &[u8] = bytemuck::cast_slice(data);
@@ -564,12 +625,12 @@ impl<'graph, 'pass> PassContext<'graph, 'pass> {
         stencil_attachment: Option<&Attachment>,
     ) -> RenderPass<'graph, '_, 'pass> {
         // TODO: arena
-        let color_attachments: Vec<_> = color_attachments.iter().map(|a| a.to_rhi()).collect();
+        let color_attachments: Vec<_> = color_attachments.iter().map(|a| a.to_rhi(self)).collect();
 
         let rendering_info = rhi::RenderingInfo {
             color_attachments: &color_attachments,
-            depth_attachment: depth_attachment.map(|a| a.to_rhi()),
-            stencil_attachment: stencil_attachment.map(|a| a.to_rhi()),
+            depth_attachment: depth_attachment.map(|a| a.to_rhi(self)),
+            stencil_attachment: stencil_attachment.map(|a| a.to_rhi(self)),
         };
 
         self.command_buffer.begin_rendering(&rendering_info);
@@ -596,12 +657,17 @@ pub struct Attachment {
 }
 
 impl Attachment {
-    fn to_rhi(&self) -> rhi::Attachment {
+    fn to_rhi(&self, pass_context: &PassContext) -> rhi::Attachment {
+        let image = pass_context.get_backing(self.image);
+        let image = match image {
+            PhysicalResource::Image { owner, heap_idx } => *owner,
+            _ => unreachable!(),
+        };
         rhi::Attachment {
-            image: todo!(),
-            load_op: todo!(),
-            store_op: todo!(),
-            clear_value: todo!(),
+            image,
+            load_op: rhi::LoadOp::Clear,
+            store_op: rhi::StoreOp::Store,
+            clear_value: rhi::Clear::Color(0.0, 0.0, 0.0, 0.0),
             ..Default::default()
         }
     }

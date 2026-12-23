@@ -1,14 +1,27 @@
-use std::marker::PhantomData;
+use std::{
+    marker::PhantomData,
+    num::{NonZero, NonZeroU64},
+    sync::atomic::AtomicU64,
+};
 
 use styro_rhi as rhi;
 
+use crate::PersistentId;
+
 pub struct Persistent<T> {
+    id: NonZero<u64>,
     _marker: PhantomData<fn() -> T>,
 }
 
+static PERSISTENT_COUNTER: AtomicU64 = AtomicU64::new(1);
+
 impl<T: LogicalResource> Persistent<T> {
     pub fn new() -> Self {
+        let id =
+            NonZero::new(PERSISTENT_COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed))
+                .unwrap();
         Self {
+            id,
             _marker: PhantomData,
         }
     }
@@ -143,7 +156,9 @@ impl<T> Res<T> {
     }
 }
 
-pub trait ResourceUsage {}
+pub trait ResourceUsage {
+    fn persist_id(&self) -> Option<PersistentId>;
+}
 
 pub(crate) struct UsageInfo {}
 
@@ -159,29 +174,37 @@ pub enum BufferUsageType {
 
 pub struct BufferUsage {
     usage: BufferUsageType,
+    persist: Option<NonZeroU64>,
 }
 
 impl BufferUsage {
     pub fn read() -> Self {
         Self {
             usage: BufferUsageType::ShaderRead,
+            persist: None,
         }
     }
 
     pub fn write() -> Self {
         Self {
             usage: BufferUsageType::ShaderWrite,
+            persist: None,
         }
     }
 
     pub fn index() -> Self {
         Self {
             usage: BufferUsageType::Index,
+            persist: None,
         }
     }
 }
 
-impl ResourceUsage for BufferUsage {}
+impl ResourceUsage for BufferUsage {
+    fn persist_id(&self) -> Option<PersistentId> {
+        self.persist.map(|id| id.get() as usize)
+    }
+}
 
 pub struct ImageHandle {
     /// Descriptor heap index
@@ -213,7 +236,14 @@ impl LogicalResourceDescriptor for ImageDesc {
 
 impl ImageDesc {
     pub fn sampled_2d(height: usize, width: usize, format: rhi::Format) -> Self {
-        todo!()
+        Self {
+            desc: rhi::ImageInfo {
+                ty: rhi::ImageType::Type2D,
+                dimensions: [height as u32, width as u32, 1],
+                format,
+                ..Default::default()
+            },
+        }
     }
 }
 
@@ -225,30 +255,41 @@ pub enum ImageUsageType {
 
 pub struct ImageUsage {
     usage: ImageUsageType,
+    persist: Option<NonZero<u64>>,
 }
 
-impl ResourceUsage for ImageUsage {}
+impl ResourceUsage for ImageUsage {
+    fn persist_id(&self) -> Option<PersistentId> {
+        self.persist.map(|id| id.get() as usize)
+    }
+}
 
 impl ImageUsage {
     pub fn transfer() -> Self {
         Self {
             usage: ImageUsageType::Transfer,
+            persist: None,
         }
     }
 
     pub fn color_write() -> Self {
         Self {
             usage: ImageUsageType::ColorAttachmentWrite,
+            persist: None,
         }
     }
 
     pub fn sampled() -> Self {
         Self {
             usage: ImageUsageType::SampledRead,
+            persist: None,
         }
     }
 
     pub fn persist(self, handle: &Persistent<ImageHandle>) -> Self {
-        todo!()
+        Self {
+            persist: Some(handle.id),
+            ..self
+        }
     }
 }
