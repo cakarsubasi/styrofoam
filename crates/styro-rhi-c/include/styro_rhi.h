@@ -645,7 +645,6 @@ typedef struct StyDeviceFeatures {
   bool descriptorHeap;
   bool dynamicBlendState;
   bool meshShader;
-  bool unifiedImageLayouts;
 } StyDeviceFeatures;
 
 typedef struct StyPhysicalDeviceInfo {

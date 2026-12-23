@@ -167,8 +167,6 @@ impl Instance {
                                 .extended_dynamic_state3_color_write_mask
                                 != 0,
                         mesh_shader,
-                        unified_image_layouts: unified_image_layouts_feature.unified_image_layouts
-                            != 0,
                     };
 
                     Some(PhysicalDeviceInfo {
@@ -348,9 +346,6 @@ impl Instance {
         }
         if device_features.mesh_shader {
             enabled_extension_names.push(ext::mesh_shader::NAME.as_ptr());
-        }
-        if device_features.unified_image_layouts {
-            enabled_extension_names.push(khr::unified_image_layouts::NAME.as_ptr());
         }
 
         let vk10_features = vk::PhysicalDeviceFeatures::default()
