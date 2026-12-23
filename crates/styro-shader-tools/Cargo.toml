@@ -5,6 +5,9 @@ edition = "2024"
 description = "Slang shader compiler and reflection interface"
 license = "GPL-3.0-or-later"
 
+[lib]
+crate-type = ["rlib"]
+
 [dependencies]
 serde = { workspace = true }
 serde_json = { workspace = true }
