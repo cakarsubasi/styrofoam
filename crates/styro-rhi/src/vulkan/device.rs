@@ -671,10 +671,15 @@ impl DeviceRHI for Device {
         descriptor
     }
 
-    fn write_sampled_image_descriptor(&mut self, index: usize, image: GpuImage) {
+    fn write_sampled_image_descriptor(&mut self, index: u32, image: GpuImage) {
         let device = self.device();
         let heap = self.heap.read().unwrap();
         if let Some(ref descriptors) = self.handles.descriptor_indexing {
+            assert!(
+                index <= descriptors.size(),
+                "Index {index} is out of bounds"
+            );
+
             unsafe {
                 let descriptor_set = descriptors.get_sampled_image_set();
                 let descriptor_type = vk::DescriptorType::SAMPLED_IMAGE;
@@ -697,10 +702,14 @@ impl DeviceRHI for Device {
         }
     }
 
-    fn write_sampler_descriptor(&mut self, index: usize, sampler: &SamplerInfo) {
+    fn write_sampler_descriptor(&mut self, index: u32, sampler: &SamplerInfo) {
         let device = self.device();
         let heap = self.heap.read().unwrap();
         if let Some(ref descriptors) = self.handles.descriptor_indexing {
+            assert!(
+                index <= descriptors.size(),
+                "Index {index} is out of bounds"
+            );
             unsafe {
                 let sampler = heap.get_or_create_sampler(sampler);
                 let image_info = [vk::DescriptorImageInfo::default().sampler(sampler)];
@@ -718,17 +727,20 @@ impl DeviceRHI for Device {
         }
     }
 
-    fn write_storage_image_descriptor(&mut self, index: usize, image: GpuImage) {
+    fn write_storage_image_descriptor(&mut self, index: u32, image: GpuImage) {
         let device = self.device();
         let heap = self.heap.read().unwrap();
         if let Some(ref descriptors) = self.handles.descriptor_indexing {
+            assert!(
+                index <= descriptors.size(),
+                "Index {index} is out of bounds"
+            );
             unsafe {
                 let descriptor_set = descriptors.get_storage_image_set();
                 let descriptor_type = vk::DescriptorType::STORAGE_IMAGE;
 
                 let image = heap.get_image(image);
                 let image_info = [vk::DescriptorImageInfo::default()
-                    // Storage images always use GENERAL layout
                     .image_layout(vk::ImageLayout::GENERAL)
                     .image_view(image.view.unwrap())];
 

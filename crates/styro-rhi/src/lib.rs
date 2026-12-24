@@ -1006,14 +1006,14 @@ pub trait DeviceRHI {
     /// - `idx` must be lower than the maximum number of descriptors
     /// - `image` must be a sampled image
     /// - `image` must be live
-    fn write_sampled_image_descriptor(&mut self, idx: usize, image: GpuImage);
+    fn write_sampled_image_descriptor(&mut self, idx: u32, image: GpuImage);
 
     /// Write a sampler descriptor to the managed descriptor heap
     ///
     /// # Valid usage
     /// - `idx` must be lower than the maximum number of descriptors
     /// - `sampler` must be a valid [SamplerInfo] structure
-    fn write_sampler_descriptor(&mut self, idx: usize, sampler: &SamplerInfo);
+    fn write_sampler_descriptor(&mut self, idx: u32, sampler: &SamplerInfo);
 
     /// Write a storage image descriptor to the managed descriptor heap
     ///
@@ -1021,7 +1021,7 @@ pub trait DeviceRHI {
     /// - `idx` must be lower than the maximum number of descriptors
     /// - `image` must be a storage image
     /// - `image` must be live
-    fn write_storage_image_descriptor(&mut self, idx: usize, image: GpuImage);
+    fn write_storage_image_descriptor(&mut self, idx: u32, image: GpuImage);
 
     /// Acquire a submission queue and allocate command buffers
     ///

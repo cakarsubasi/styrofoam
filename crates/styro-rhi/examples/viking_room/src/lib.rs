@@ -210,7 +210,7 @@ impl TextureHeap {
     pub fn write_sampled_image_descriptor(
         &mut self,
         device: &mut rhi::Device,
-        index: usize,
+        index: u32,
         texture: rhi::GpuImage,
     ) {
         match self {
@@ -223,7 +223,7 @@ impl TextureHeap {
 
                 let image_descriptor = device.get_image_descriptor(texture);
                 unsafe {
-                    resource_view.as_mut_sliced(0, 1)[index] = image_descriptor;
+                    resource_view.as_mut_sliced(0, 1)[index as usize] = image_descriptor;
                 }
             }
         }
@@ -232,7 +232,7 @@ impl TextureHeap {
     pub fn write_sampler_descriptor(
         &mut self,
         device: &mut rhi::Device,
-        index: usize,
+        index: u32,
         sampler: &rhi::SamplerInfo,
     ) {
         match self {
@@ -245,7 +245,7 @@ impl TextureHeap {
 
                 let sampler_descriptor = device.get_sampler_descriptor(sampler);
                 unsafe {
-                    sampler_view.as_mut_sliced(0, 1)[index] = sampler_descriptor;
+                    sampler_view.as_mut_sliced(0, 1)[index as usize] = sampler_descriptor;
                 }
             }
         }

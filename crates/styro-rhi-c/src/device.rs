@@ -108,11 +108,7 @@ pub unsafe extern "C" fn styWriteSampledImageDescriptor(
     index: u32,
     image: GpuImage,
 ) {
-    unsafe {
-        (*device)
-            .0
-            .write_sampled_image_descriptor(index as usize, image)
-    }
+    unsafe { (*device).0.write_sampled_image_descriptor(index, image) }
 }
 
 /// [DeviceRHI::write_storage_image_descriptor](styro_rhi::DeviceRHI::write_storage_image_descriptor)
@@ -122,11 +118,7 @@ pub unsafe extern "C" fn styWriteStorageImageDescriptor(
     index: u32,
     image: GpuImage,
 ) {
-    unsafe {
-        (*device)
-            .0
-            .write_storage_image_descriptor(index as usize, image)
-    }
+    unsafe { (*device).0.write_storage_image_descriptor(index, image) }
 }
 
 /// [DeviceRHI::write_sampler_descriptor](styro_rhi::DeviceRHI::write_sampler_descriptor)
@@ -138,7 +130,7 @@ pub unsafe extern "C" fn styWriteSamplerDescriptor(
 ) {
     unsafe {
         let info = (*p_sampler_info).to_rhi();
-        (*device).0.write_sampler_descriptor(index as usize, &info);
+        (*device).0.write_sampler_descriptor(index, &info);
     }
 }
 

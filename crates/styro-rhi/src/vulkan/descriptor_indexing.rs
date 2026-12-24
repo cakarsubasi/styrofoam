@@ -8,11 +8,10 @@ pub(super) struct DescriptorIndexingData {
     pub pipeline_layout: vk::PipelineLayout,
 }
 
+const BINDING_SIZE: u32 = 4096;
 impl DescriptorIndexingData {
-    pub(super) fn new(device: &ash::Device) -> Self {
+    pub fn new(device: &ash::Device) -> Self {
         unsafe {
-            let binding_size = 4096;
-
             let all_stages = vk::ShaderStageFlags::VERTEX
                 | vk::ShaderStageFlags::FRAGMENT
                 | vk::ShaderStageFlags::COMPUTE;
@@ -25,13 +24,13 @@ impl DescriptorIndexingData {
                         .pool_sizes(&[
                             vk::DescriptorPoolSize::default()
                                 .ty(vk::DescriptorType::SAMPLED_IMAGE)
-                                .descriptor_count(binding_size),
+                                .descriptor_count(BINDING_SIZE),
                             vk::DescriptorPoolSize::default()
                                 .ty(vk::DescriptorType::SAMPLER)
-                                .descriptor_count(binding_size),
+                                .descriptor_count(BINDING_SIZE),
                             vk::DescriptorPoolSize::default()
                                 .ty(vk::DescriptorType::STORAGE_IMAGE)
-                                .descriptor_count(binding_size),
+                                .descriptor_count(BINDING_SIZE),
                         ]),
                     None,
                 )
@@ -50,17 +49,17 @@ impl DescriptorIndexingData {
 
             let sampled_image_bindings = [vk::DescriptorSetLayoutBinding::default()
                 .binding(0)
-                .descriptor_count(binding_size)
+                .descriptor_count(BINDING_SIZE)
                 .descriptor_type(vk::DescriptorType::SAMPLED_IMAGE)
                 .stage_flags(all_stages)];
             let sampler_bindings = [vk::DescriptorSetLayoutBinding::default()
                 .binding(0)
-                .descriptor_count(binding_size)
+                .descriptor_count(BINDING_SIZE)
                 .descriptor_type(vk::DescriptorType::SAMPLER)
                 .stage_flags(all_stages)];
             let storage_image_bindings = [vk::DescriptorSetLayoutBinding::default()
                 .binding(0)
-                .descriptor_count(binding_size)
+                .descriptor_count(BINDING_SIZE)
                 .descriptor_type(vk::DescriptorType::STORAGE_IMAGE)
                 .stage_flags(all_stages)];
 
@@ -103,7 +102,7 @@ impl DescriptorIndexingData {
                 sampler_descriptor_set_layout,
             ];
 
-            let binding_sizes = [binding_size; 3];
+            let binding_sizes = [BINDING_SIZE; 3];
             let mut allocate_info = vk::DescriptorSetVariableDescriptorCountAllocateInfo::default()
                 .descriptor_counts(&binding_sizes);
             let descriptor_sets = device
@@ -134,19 +133,23 @@ impl DescriptorIndexingData {
         }
     }
 
-    pub(super) fn get_sampled_image_set(&self) -> vk::DescriptorSet {
+    pub fn get_sampled_image_set(&self) -> vk::DescriptorSet {
         self.descriptor_sets[0]
     }
 
-    pub(super) fn get_storage_image_set(&self) -> vk::DescriptorSet {
+    pub fn get_storage_image_set(&self) -> vk::DescriptorSet {
         self.descriptor_sets[1]
     }
 
-    pub(super) fn get_sampler_set(&self) -> vk::DescriptorSet {
+    pub fn get_sampler_set(&self) -> vk::DescriptorSet {
         self.descriptor_sets[2]
     }
 
-    pub(super) fn destroy(&mut self, device: &ash::Device) {
+    pub fn size(&self) -> u32 {
+        BINDING_SIZE
+    }
+
+    pub fn destroy(&mut self, device: &ash::Device) {
         unsafe {
             device.destroy_pipeline_layout(self.pipeline_layout, None);
             // Destroying the pool implicitly frees the descriptor sets allocated from it
