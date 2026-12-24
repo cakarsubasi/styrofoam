@@ -1433,6 +1433,15 @@ pub trait CommandRHI {
     /// - `self` must be in a render pass scope.
     fn set_blend_state(&mut self, state: Option<&BlendInfo>);
 
+    /// Dynamically set scissor rectangle
+    ///
+    /// The scissor rectangle is set to the whole viewport by default, this can be called to
+    /// restrict it.
+    ///
+    /// # Valid usage
+    /// - The scissor rectangle must be in bounds of the viewport
+    fn set_scissor(&mut self, offset: [u32; 2], extent: [u32; 2]);
+
     /// Dispatch compute work items
     ///
     /// # Valid usage

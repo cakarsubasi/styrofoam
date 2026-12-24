@@ -743,6 +743,12 @@ void styCmdSetDepthStencilState(struct StyCommandBuffer *commandBuffer,
 
 void styCmdSetBlendState(struct StyCommandBuffer *commandBuffer, const struct StyBlendInfo *pState);
 
+void styCmdSetScissor(struct StyCommandBuffer *commandBuffer,
+                      uint32_t offsetX,
+                      uint32_t offsetY,
+                      uint32_t extentX,
+                      uint32_t extentY);
+
 void styCmdDispatch(struct StyCommandBuffer *commandBuffer,
                     uint32_t dataSize,
                     const void *pData,

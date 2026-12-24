@@ -880,6 +880,25 @@ impl CommandRHI for CommandBuffer {
             );
         }
     }
+
+    fn set_scissor(&mut self, offset: [u32; 2], extent: [u32; 2]) {
+        unsafe {
+            self.device.inner.cmd_set_scissor(
+                self.inner,
+                0,
+                &[vk::Rect2D {
+                    offset: vk::Offset2D {
+                        x: offset[0] as i32,
+                        y: offset[1] as i32,
+                    },
+                    extent: vk::Extent2D {
+                        width: extent[0],
+                        height: extent[1],
+                    },
+                }],
+            )
+        };
+    }
 }
 
 impl SwapchainCommandRHI for CommandBuffer {

@@ -149,6 +149,22 @@ pub unsafe extern "C" fn styCmdSetBlendState(
     unsafe { (*command_buffer).0.set_blend_state(p_state.as_ref()) }
 }
 
+/// [CommandRHI::set_scissor](styro_rhi::CommandRHI::set_scissor)
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn styCmdSetScissor(
+    command_buffer: *mut StyCommandBuffer,
+    offset_x: u32,
+    offset_y: u32,
+    extent_x: u32,
+    extent_y: u32,
+) {
+    unsafe {
+        (*command_buffer)
+            .0
+            .set_scissor([offset_x, offset_y], [extent_x, extent_y]);
+    }
+}
+
 /// [CommandRHI::dispatch](styro_rhi::CommandRHI::dispatch)
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn styCmdDispatch(
