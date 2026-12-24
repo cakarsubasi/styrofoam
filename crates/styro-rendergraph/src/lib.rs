@@ -16,6 +16,7 @@ use crate::{
 
 //mod caches;
 mod free_list;
+mod gpu_bump;
 pub mod pass;
 pub mod resource;
 
