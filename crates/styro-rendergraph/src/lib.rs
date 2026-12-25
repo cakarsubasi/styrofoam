@@ -7,43 +7,19 @@ use styro_rhi::{
 };
 
 use crate::{
-    free_list::FreeList,
-    gpu_bump::GpuBump,
+    caches::{Caches, PhysicalResource},
     resource::{
         BufferHandle, ImageHandle, LogicalResource, LogicalResourceDescriptor, Persistent, Res,
         ResourceKind, ResourceUsage, Sampler,
     },
 };
 
-//mod caches;
-mod free_list;
-mod gpu_bump;
+mod caches;
+
+pub mod free_list;
+pub mod gpu_bump;
 pub mod pass;
 pub mod resource;
-
-struct Caches {
-    transient_caches: Vec<GraphResources>,
-    persistent_cache: GraphResources,
-    persistent_mapping: AHashMap<PersistentId, PhysicalId>,
-    bump: Vec<GpuBump>,
-}
-
-impl Caches {
-    fn new(device: &mut rhi::Device, frames_in_flight: u32) -> Self {
-        Self {
-            transient_caches: (0..frames_in_flight)
-                .into_iter()
-                .map(|frame| GraphResources::new((frame + 1) * 400))
-                .collect(),
-            persistent_cache: GraphResources::new(0),
-            persistent_mapping: AHashMap::new(),
-            bump: (0..frames_in_flight)
-                .into_iter()
-                .map(|_| GpuBump::new(device, 64 * 1024 * 1024))
-                .collect(), // 64 megs ought to be plenty
-        }
-    }
-}
 
 pub struct RenderGraph {
     device: rhi::Device,
@@ -165,156 +141,6 @@ fn topological_sort(passes: &mut [Pass<'_, '_>], resources: &mut [ResourceNode])
     passes.sort_by(|a, b| a.pass_index.cmp(&b.pass_index));
     // The sorted array now contains a mapping from the current pass indices to the original indices
     sorted
-}
-
-enum PhysicalResource {
-    Buffer { owner: rhi::GpuPtr, bda: u64 },
-    Image { owner: rhi::GpuImage, heap_idx: u32 },
-}
-
-struct ObjRef {
-    idx: usize,
-    generation: usize,
-}
-
-struct GraphResources {
-    mapping: AHashMap<ResourceKind, Vec<ObjRef>>,
-    resources: FreeList<PhysicalResource>, // ResourceNode.physical_id -> PhysicalResource
-    heap_assignment: FreeList<()>,
-    image_heap_offset: u32,
-    generation: usize,
-}
-
-impl GraphResources {
-    fn new(image_heap_offset: u32) -> Self {
-        Self {
-            mapping: AHashMap::new(),
-            resources: FreeList::new(),
-            heap_assignment: FreeList::new(),
-            image_heap_offset,
-            generation: 0,
-        }
-    }
-
-    fn insert_external(
-        &mut self,
-        node: &mut ResourceNode,
-        physical: PhysicalResource,
-    ) -> PhysicalId {
-        let physical_id = self.resources.insert(physical);
-        node.physical = Some(physical_id);
-        self.mapping.insert(
-            node.kind,
-            vec![ObjRef {
-                idx: physical_id,
-                generation: self.generation,
-            }],
-        );
-        physical_id
-    }
-
-    // TODO: this seems to be required, but I need a less hacky
-    // way of actually using it.
-    fn remove_external(&mut self, kind: ResourceKind, physical_id: usize) {
-        self.resources.remove(physical_id);
-        self.mapping.get_mut(&kind).map(|v| {
-            v.iter()
-                .position(|obj| obj.idx == physical_id)
-                .map(|pos| v.swap_remove(pos));
-        });
-    }
-
-    fn get_or_create(&mut self, device: &mut rhi::Device, node: &mut ResourceNode) -> PhysicalId {
-        if let Some(objs) = self.mapping.get_mut(&node.kind) {
-            let previous_maybe = objs
-                .iter_mut()
-                .find(|obj| obj.generation != self.generation);
-
-            if let Some(obj) = previous_maybe {
-                obj.generation = self.generation;
-                node.physical = Some(obj.idx);
-                return obj.idx;
-            }
-        }
-        // slow path
-        let resource = match &node.kind {
-            ResourceKind::External => {
-                let physical_id = node.physical.unwrap();
-                return physical_id;
-            }
-            ResourceKind::Buffer(buffer_desc) => {
-                let buffer = device.create_buffer(&rhi::BufferInfo {
-                    memory: buffer_desc.location,
-                    size: buffer_desc.size as u64,
-                    usage: rhi::BufferUsage::General,
-                });
-                let bda = device.buffer_device_addr(buffer);
-                PhysicalResource::Buffer { owner: buffer, bda }
-            }
-            ResourceKind::Image(image_desc) => {
-                let image = device.create_image(&image_desc.desc);
-                let heap_idx = self.heap_assignment.insert(()) as u32;
-                let heap_idx = self.image_heap_offset + heap_idx;
-                device.write_sampled_image_descriptor(heap_idx, image);
-                device.write_storage_image_descriptor(heap_idx, image);
-                PhysicalResource::Image {
-                    owner: image,
-                    heap_idx,
-                }
-            }
-            _ => unreachable!(),
-        };
-        let physical_id = self.resources.insert(resource);
-        node.physical = Some(physical_id);
-        match self.mapping.get_mut(&node.kind) {
-            Some(objs) => {
-                objs.push(ObjRef {
-                    idx: physical_id,
-                    generation: self.generation,
-                });
-            }
-            None => {
-                self.mapping.insert(
-                    node.kind,
-                    vec![ObjRef {
-                        idx: physical_id,
-                        generation: self.generation,
-                    }],
-                );
-            }
-        };
-        physical_id
-    }
-
-    fn get_resource(&self, id: PhysicalId) -> Option<&PhysicalResource> {
-        self.resources.get(id)
-    }
-
-    fn increment_generation(&mut self) {
-        self.generation += 1;
-    }
-
-    fn garbage_collect(&mut self, device: &mut rhi::Device, generation_diff: usize) {
-        for resource in self
-            .mapping
-            .values()
-            .flatten()
-            .filter(|info| info.generation + generation_diff <= self.generation)
-            .map(|info| self.resources.remove(info.idx))
-        {
-            match resource {
-                PhysicalResource::Buffer { owner, bda: _ } => unsafe {
-                    device.destroy_buffer(owner);
-                },
-                // TODO: free heap_idx as well
-                PhysicalResource::Image { owner, heap_idx } => unsafe {
-                    device.destroy_image(owner);
-                    self.heap_assignment
-                        .remove((heap_idx - self.image_heap_offset) as usize);
-                },
-            }
-        }
-    }
 }
 
 pub struct Frame<'graph, 'frame> {
