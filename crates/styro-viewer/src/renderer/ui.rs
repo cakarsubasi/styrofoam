@@ -6,7 +6,7 @@ use styro_rendergraph::resource::{
     BufferDesc, BufferUsage, CombinedImageSampler, GpuPtr, ImageDesc, ImageHandle, ImageUsage,
     Persistent, Res,
 };
-use styro_rendergraph::{Attachment, Frame, Getter as _, Load};
+use styro_rendergraph::{Attachment, Frame, Load};
 use styro_rhi::{self as rhi, CommandRHI};
 
 pub struct UiData {

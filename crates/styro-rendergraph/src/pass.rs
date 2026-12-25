@@ -3,7 +3,7 @@ use std::{marker::PhantomData, sync::Arc};
 use styro_rhi as rhi;
 
 use crate::{
-    PassContext, PhysicalResource, RenderPass,
+    PassContext, RenderPass,
     resource::{BufferHandle, Res},
 };
 
@@ -49,10 +49,7 @@ impl<Push: bytemuck::NoUninit> GraphicsPipeline<Push> {
     ) {
         let data = bytemuck::bytes_of(data);
         let physical = ctx.context.get_backing(index_buffer);
-        let indices = match physical {
-            PhysicalResource::Buffer { owner, bda: _ } => *owner,
-            _ => unreachable!(),
-        };
+        let indices = physical.owner;
         ctx.context.command_buffer.set_pipeline(&self.pipeline);
         ctx.context
             .command_buffer

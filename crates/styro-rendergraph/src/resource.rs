@@ -6,7 +6,10 @@ use std::{
 
 use styro_rhi as rhi;
 
-use crate::PersistentId;
+use crate::{
+    PersistentId,
+    caches::{BufferResource, ImageResource, PhysicalResource},
+};
 
 pub struct Persistent<T> {
     pub(crate) id: NonZero<u64>,
@@ -29,6 +32,12 @@ impl<T: LogicalResource> Persistent<T> {
 
 pub trait LogicalResource {
     type Descriptor: LogicalResourceDescriptor;
+
+    type PhysicalResource;
+
+    fn from_physical(physical: &Self::PhysicalResource) -> Self;
+
+    fn unwrap_physical(physical: &PhysicalResource) -> Option<&Self::PhysicalResource>;
 }
 
 /// Description of a logical resource, as recorded in the graph before any physical allocation
@@ -103,6 +112,20 @@ impl BufferHandle {
 
 impl LogicalResource for BufferHandle {
     type Descriptor = BufferDesc;
+
+    type PhysicalResource = BufferResource;
+
+    fn from_physical(physical: &Self::PhysicalResource) -> Self {
+        Self { addr: physical.bda }
+    }
+
+    fn unwrap_physical(physical: &PhysicalResource) -> Option<&Self::PhysicalResource> {
+        if let PhysicalResource::Buffer(buffer_resource) = physical {
+            Some(buffer_resource)
+        } else {
+            None
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -219,6 +242,22 @@ impl ImageHandle {
 
 impl LogicalResource for ImageHandle {
     type Descriptor = ImageDesc;
+
+    type PhysicalResource = ImageResource;
+
+    fn from_physical(physical: &Self::PhysicalResource) -> Self {
+        Self {
+            heap_idx: physical.heap_idx,
+        }
+    }
+
+    fn unwrap_physical(physical: &PhysicalResource) -> Option<&Self::PhysicalResource> {
+        if let PhysicalResource::Image(image_resource) = physical {
+            Some(image_resource)
+        } else {
+            None
+        }
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]

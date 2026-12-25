@@ -4,8 +4,10 @@ use styro_rhi as rhi;
 use styro_rhi::traits::*;
 
 use crate::{
-    PersistentId, PhysicalId, ResourceNode, free_list::FreeList, gpu_bump::GpuBump,
-    resource::ResourceKind,
+    PersistentId, PhysicalId, ResourceNode,
+    free_list::FreeList,
+    gpu_bump::GpuBump,
+    resource::{LogicalResource, ResourceKind},
 };
 
 pub struct Caches {
@@ -32,9 +34,19 @@ impl Caches {
     }
 }
 
+pub struct BufferResource {
+    pub owner: rhi::GpuPtr,
+    pub bda: u64,
+}
+
+pub struct ImageResource {
+    pub owner: rhi::GpuImage,
+    pub heap_idx: u32,
+}
+
 pub enum PhysicalResource {
-    Buffer { owner: rhi::GpuPtr, bda: u64 },
-    Image { owner: rhi::GpuImage, heap_idx: u32 },
+    Buffer(BufferResource),
+    Image(ImageResource),
 }
 
 pub struct GraphResources {
@@ -118,7 +130,7 @@ impl GraphResources {
                     usage: rhi::BufferUsage::General,
                 });
                 let bda = device.buffer_device_addr(buffer);
-                PhysicalResource::Buffer { owner: buffer, bda }
+                PhysicalResource::Buffer(BufferResource { owner: buffer, bda })
             }
             ResourceKind::Image(image_desc) => {
                 let image = device.create_image(&image_desc.desc);
@@ -126,10 +138,10 @@ impl GraphResources {
                 let heap_idx = self.image_heap_offset + heap_idx;
                 device.write_sampled_image_descriptor(heap_idx, image);
                 device.write_storage_image_descriptor(heap_idx, image);
-                PhysicalResource::Image {
+                PhysicalResource::Image(ImageResource {
                     owner: image,
                     heap_idx,
-                }
+                })
             }
             _ => unreachable!(),
         };
@@ -155,8 +167,11 @@ impl GraphResources {
         physical_id
     }
 
-    pub fn get_resource(&self, id: PhysicalId) -> Option<&PhysicalResource> {
-        self.resources.get(id)
+    pub fn get_resource<T>(&self, id: PhysicalId) -> Option<&T::PhysicalResource>
+    where
+        T: LogicalResource,
+    {
+        self.resources.get(id).and_then(T::unwrap_physical)
     }
 
     pub fn increment_generation(&mut self) {
@@ -172,11 +187,11 @@ impl GraphResources {
             .map(|info| self.resources.remove(info.idx))
         {
             match resource {
-                PhysicalResource::Buffer { owner, bda: _ } => unsafe {
+                PhysicalResource::Buffer(BufferResource { owner, bda: _ }) => unsafe {
                     device.destroy_buffer(owner);
                 },
                 // TODO: free heap_idx as well
-                PhysicalResource::Image { owner, heap_idx } => unsafe {
+                PhysicalResource::Image(ImageResource { owner, heap_idx }) => unsafe {
                     device.destroy_image(owner);
                     self.heap_assignment
                         .remove((heap_idx - self.image_heap_offset) as usize);

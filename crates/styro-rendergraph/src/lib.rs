@@ -7,7 +7,7 @@ use styro_rhi::{
 };
 
 use crate::{
-    caches::{Caches, PhysicalResource},
+    caches::{Caches, ImageResource, PhysicalResource},
     resource::{
         BufferHandle, ImageHandle, LogicalResource, LogicalResourceDescriptor, Persistent, Res,
         ResourceKind, ResourceUsage, Sampler,
@@ -287,14 +287,8 @@ impl<'graph, 'frame> Frame<'graph, 'frame> {
         let frame_in_flight_idx = (frame_idx % FRAMES_IN_FLIGHT as u64) as usize;
         let swapchain_image = self.swapchain_image();
         let swapchain_image = self.graph.caches.transient_caches[frame_in_flight_idx]
-            .get_resource(swapchain_image.id);
-        let swapchain_image =
-            if let Some(PhysicalResource::Image { owner, heap_idx: _ }) = swapchain_image {
-                *owner
-            } else {
-                unreachable!()
-            };
-        swapchain_image
+            .get_resource::<ImageHandle>(swapchain_image.id);
+        swapchain_image.unwrap().owner
     }
 
     pub fn run(mut self) {
@@ -439,10 +433,10 @@ impl<'graph, 'frame> RenderGraph {
             persist: None,
             physical: None,
         };
-        let swapchain_physical = PhysicalResource::Image {
+        let swapchain_physical = PhysicalResource::Image(ImageResource {
             owner: swapchain_image,
             heap_idx: 0,
-        };
+        });
         let _physical = transient_cache.insert_external(&mut swapchain_node, swapchain_physical);
 
         Frame {
@@ -458,36 +452,8 @@ impl<'graph, 'frame> RenderGraph {
     }
 }
 
-pub trait Getter<T> {
-    fn get(&self, resource: Res<T>) -> T;
-}
-
-impl Getter<BufferHandle> for PassContext<'_, '_> {
-    fn get(&self, resource: Res<BufferHandle>) -> BufferHandle {
-        let res = self.get_backing(resource);
-        match res {
-            PhysicalResource::Buffer { owner: _, bda } => BufferHandle::new(*bda),
-            _ => unreachable!(),
-        }
-    }
-}
-
-impl Getter<ImageHandle> for PassContext<'_, '_> {
-    fn get(&self, resource: Res<ImageHandle>) -> ImageHandle {
-        let res = self.get_backing(resource);
-        match res {
-            // Safety: physical resource exists and has a descriptor
-            // written to heap_idx when this call is made
-            PhysicalResource::Image { owner: _, heap_idx } => unsafe {
-                ImageHandle::from_idx(*heap_idx)
-            },
-            _ => unreachable!(),
-        }
-    }
-}
-
 impl<'graph, 'pass> PassContext<'graph, 'pass> {
-    fn get_backing<T>(&self, resource: Res<T>) -> &PhysicalResource {
+    fn get_backing<T: LogicalResource>(&self, resource: Res<T>) -> &T::PhysicalResource {
         let caches = &self.graph.caches;
         let node = &self.resources[resource.id];
         let cache = if node.persist.is_some() {
@@ -495,18 +461,17 @@ impl<'graph, 'pass> PassContext<'graph, 'pass> {
         } else {
             &caches.transient_caches[self.frame_in_flight_index]
         };
-        let res = cache.get_resource(node.physical.unwrap()).unwrap();
+        let res = cache.get_resource::<T>(node.physical.unwrap()).unwrap();
         res
+    }
+
+    pub fn get<T: LogicalResource>(&self, res: Res<T>) -> T {
+        LogicalResource::from_physical(self.get_backing(res))
     }
 
     pub fn copy_to_buffer<T: NoUninit>(&mut self, buffer: Res<BufferHandle>, data: &[T]) {
         let physical = self.get_backing(buffer);
-        let buffer: *mut u8 = match physical {
-            PhysicalResource::Buffer { owner, bda: _ } => {
-                self.graph.device.buffer_host_addr(*owner)
-            }
-            _ => unreachable!(),
-        };
+        let buffer: *mut u8 = self.graph.device.buffer_host_addr(physical.owner);
         let data_bytes: &[u8] = bytemuck::cast_slice(data);
         unsafe {
             buffer.copy_from_nonoverlapping(data_bytes.as_ptr(), data_bytes.len());
@@ -519,10 +484,8 @@ impl<'graph, 'pass> PassContext<'graph, 'pass> {
         data: &[T], /* something goes here */
     ) {
         let physical = self.get_backing(image);
-        let dst_image = match physical {
-            PhysicalResource::Image { owner, .. } => *owner,
-            _ => unreachable!(),
-        };
+        let dst_image = physical.owner;
+
         let data_bytes: &[u8] = bytemuck::cast_slice(data);
         let staging = self.graph.caches.bump[self.frame_in_flight_index].bump(data_bytes);
 
@@ -532,15 +495,9 @@ impl<'graph, 'pass> PassContext<'graph, 'pass> {
 
     pub fn blit_image(&mut self, src_image: Res<ImageHandle>, dst_image: Res<ImageHandle>) {
         let physical = self.get_backing(src_image);
-        let src_image = match physical {
-            PhysicalResource::Image { owner, .. } => *owner,
-            _ => unreachable!(),
-        };
+        let src_image = physical.owner;
         let physical = self.get_backing(dst_image);
-        let dst_image = match physical {
-            PhysicalResource::Image { owner, .. } => *owner,
-            _ => unreachable!(),
-        };
+        let dst_image = physical.owner;
         self.command_buffer
             .copy_image(src_image.full_region(), dst_image.full_region());
     }
@@ -596,10 +553,7 @@ pub struct Attachment {
 impl Attachment {
     fn to_rhi(&self, pass_context: &PassContext) -> rhi::Attachment {
         let image = pass_context.get_backing(self.image);
-        let image = match image {
-            PhysicalResource::Image { owner, heap_idx: _ } => *owner,
-            _ => unreachable!(),
-        };
+        let image = image.owner;
         let load_op = match self.load {
             Load::Load => rhi::LoadOp::Load,
             Load::Clear(_, _, _, _) => rhi::LoadOp::Clear,
