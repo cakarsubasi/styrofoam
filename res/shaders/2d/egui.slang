@@ -1,14 +1,13 @@
-
 struct VertexInput  {
-    float2 position : SV_POSITION;
-    float2 uv : TEX_COORD0;
-    uint color : COLOR;
+    float2 position;
+    float2 uv;
+    uint color;
 };
 
 struct VertexOutput {
-    float2 sv_position : SV_Position;
-    float2 uv;
-    uint color;
+    float4 sv_position : SV_Position;
+    float2 uv: TEX_COORD0;
+    uint color: COLOR;
 };
 
 #ifdef DESCRIPTOR_HEAP
@@ -23,15 +22,22 @@ float4 sample_texture(uint2 id, float2 uv) {
 }
 #endif
 
+struct PushData {
+    // logical coordinates
+    Ptr<VertexInput> vertex_buffer;
+    uint2 tex_id;
+    float2 screen_size;
+};
+
 [shader("vertex")]
 VertexOutput vertMain(
     uint vid: SV_VertexID,
-    uniform VertexInput* vertex_buffer,
-    uniform uint2 tex_id,
+    uniform PushData push,
 ) {
-    VertexInput input = vertex_buffer[vid];
+    VertexInput input = push.vertex_buffer[vid];
     VertexOutput output;
-    output.sv_position = input.position;
+    let normalized_position = (input.position / push.screen_size * 2.0) - 1.0;
+    output.sv_position = float4(normalized_position, 0.0, 1.0);
     output.color = input.color;
     output.uv = input.uv;
     return output;
@@ -39,14 +45,9 @@ VertexOutput vertMain(
 
 [shader("fragment")]
 float4 fragMain(VertexOutput vert,
-    uniform VertexInput* vertex_buffer,
-    uniform uint2 tex_id,
+    uniform PushData push,
 ) : SV_TARGET {
-    int height;
-    int width;
-    int levels;
-
-    let color = sample_texture(tex_id, vert.uv);
-
-    return vert.color * color;
+    let color1 = unpackUnorm4x8ToFloat(vert.color);
+    let color = sample_texture(push.tex_id, vert.uv); // * vert.color;
+    return color * color1;
 }

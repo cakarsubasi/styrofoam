@@ -2,7 +2,10 @@ use rhi::traits::*;
 use std::{marker::PhantomData, sync::Arc};
 use styro_rhi as rhi;
 
-use crate::{PassContext, RenderPass, resource::BufferHandle};
+use crate::{
+    PassContext, PhysicalResource, RenderPass,
+    resource::{BufferHandle, Res},
+};
 
 pub struct GraphicsPipeline<Push> {
     pipeline: Arc<rhi::Pipeline>,
@@ -41,11 +44,15 @@ impl<Push: bytemuck::NoUninit> GraphicsPipeline<Push> {
         &self,
         ctx: &mut RenderPass<'_, '_, '_>,
         data: &Push,
-        index_buffer: BufferHandle,
+        index_buffer: Res<BufferHandle>,
         num_instances: u32,
     ) {
         let data = bytemuck::bytes_of(data);
-        let indices = todo!(); // index_buffer.ptr().addr();
+        let physical = ctx.context.get_backing(index_buffer);
+        let indices = match physical {
+            PhysicalResource::Buffer { owner, bda: _ } => *owner,
+            _ => unreachable!(),
+        };
         ctx.context.command_buffer.set_pipeline(&self.pipeline);
         ctx.context
             .command_buffer

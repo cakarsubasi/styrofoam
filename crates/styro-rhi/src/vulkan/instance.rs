@@ -349,6 +349,8 @@ impl Instance {
         }
 
         let vk10_features = vk::PhysicalDeviceFeatures::default()
+            .draw_indirect_first_instance(true)
+            .multi_draw_indirect(true)
             .pipeline_statistics_query(false)
             .depth_bias_clamp(true)
             .dual_src_blend(true)
@@ -356,9 +358,11 @@ impl Instance {
         let mut vk11_features =
             vk::PhysicalDeviceVulkan11Features::default().shader_draw_parameters(true);
         let mut vk12_features = vk::PhysicalDeviceVulkan12Features::default()
+            // The essentials
             .buffer_device_address(true)
             .timeline_semaphore(true)
             .scalar_block_layout(true)
+            .vulkan_memory_model(true)
             // descriptor indexing features
             .descriptor_indexing(true)
             .descriptor_binding_partially_bound(true)
@@ -370,6 +374,7 @@ impl Instance {
             .shader_sampled_image_array_non_uniform_indexing(true)
             .shader_storage_image_array_non_uniform_indexing(true);
         let mut vk13_features = vk::PhysicalDeviceVulkan13Features::default()
+            .maintenance4(true)
             .dynamic_rendering(true)
             .synchronization2(true);
         let mut vk14_features = vk::PhysicalDeviceVulkan14Features::default()

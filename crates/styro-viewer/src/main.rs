@@ -1,5 +1,5 @@
 use egui_winit::create_window;
-use styro_viewer::renderer::{Renderer2, ui::UiData};
+use styro_viewer::renderer::{Renderer, ui::UiData};
 use winit::{
     application::ApplicationHandler,
     event::WindowEvent,
@@ -18,7 +18,7 @@ fn main() {
 struct App {
     initialized: bool,
     app_context: Option<AppContext>,
-    renderer: Option<Renderer2>,
+    renderer: Option<Renderer>,
 }
 
 struct AppContext {
@@ -50,10 +50,11 @@ impl ApplicationHandler for App {
                 .as_raw();
             let raw_window_handle = window.window_handle().expect("No window handle").as_raw();
 
-            let renderer = Renderer2::new(raw_display_handle, raw_window_handle);
+            let renderer = Renderer::new(raw_display_handle, raw_window_handle);
             let viewport_id = gui_ctx.viewport_id();
             let gui_context =
                 egui_winit::State::new(gui_ctx, viewport_id, &window, None, None, None);
+
             self.renderer = Some(renderer);
             window.request_redraw();
             self.app_context = Some(AppContext {
@@ -77,11 +78,9 @@ impl ApplicationHandler for App {
             WindowEvent::RedrawRequested => {
                 let renderer = self.renderer.as_mut();
                 let new_input = app_context.gui_context.take_egui_input(&app_context.window);
-
-                let ctx = egui::Context::default();
-
+                let ctx = app_context.gui_context.egui_ctx();
                 let full_output = ctx.run_ui(new_input, |ui| {
-                    ui.label("hope this works");
+                    ui.label("hello, world!");
                 });
 
                 let clipped_primitives =
@@ -89,6 +88,8 @@ impl ApplicationHandler for App {
                 let textures_delta = full_output.textures_delta;
 
                 let ui_data = UiData {
+                    pixels_per_point: ctx.pixels_per_point(),
+                    screen_size_logical: ctx.content_rect().size().into(),
                     triangles: clipped_primitives,
                     textures: textures_delta,
                 };

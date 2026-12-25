@@ -9,7 +9,7 @@ use styro_rhi as rhi;
 use crate::PersistentId;
 
 pub struct Persistent<T> {
-    id: NonZero<u64>,
+    pub(crate) id: NonZero<u64>,
     _marker: PhantomData<fn() -> T>,
 }
 
@@ -37,6 +37,9 @@ pub enum ResourceKind {
     Buffer(BufferDesc),
     Image(ImageDesc),
     SwapchainImage,
+    // TODO: clearly this is not a good solution
+    // for the indexing issue
+    External,
 }
 
 pub trait LogicalResourceDescriptor {
@@ -74,7 +77,10 @@ pub struct CombinedImageSampler {
 
 impl CombinedImageSampler {
     pub fn new(image: ImageHandle, sampler: Sampler) -> Self {
-        todo!()
+        Self {
+            image: image.heap_idx as u32,
+            sampler: sampler.id,
+        }
     }
 }
 
@@ -160,12 +166,6 @@ pub trait ResourceUsage {
     fn persist_id(&self) -> Option<PersistentId>;
 }
 
-pub(crate) struct UsageInfo {}
-
-pub(crate) fn get_usage(description: impl ResourceUsage) -> UsageInfo {
-    todo!()
-}
-
 pub enum BufferUsageType {
     ShaderRead,
     ShaderWrite,
@@ -208,11 +208,11 @@ impl ResourceUsage for BufferUsage {
 
 pub struct ImageHandle {
     /// Descriptor heap index
-    pub(crate) heap_idx: usize,
+    heap_idx: u32,
 }
 
 impl ImageHandle {
-    pub(crate) unsafe fn from_idx(heap_idx: usize) -> Self {
+    pub(crate) unsafe fn from_idx(heap_idx: u32) -> Self {
         Self { heap_idx }
     }
 }
@@ -235,11 +235,11 @@ impl LogicalResourceDescriptor for ImageDesc {
 }
 
 impl ImageDesc {
-    pub fn sampled_2d(height: usize, width: usize, format: rhi::Format) -> Self {
+    pub fn sampled_2d(width: usize, height: usize, format: rhi::Format) -> Self {
         Self {
             desc: rhi::ImageInfo {
                 ty: rhi::ImageType::Type2D,
-                dimensions: [height as u32, width as u32, 1],
+                dimensions: [width as u32, height as u32, 1],
                 format,
                 ..Default::default()
             },

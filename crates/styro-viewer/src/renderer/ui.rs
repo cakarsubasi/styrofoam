@@ -7,26 +7,13 @@ use styro_rendergraph::resource::{
     Persistent, Res,
 };
 use styro_rendergraph::{Attachment, Frame, Getter as _, Load};
-use styro_rhi::{self as rhi};
+use styro_rhi::{self as rhi, CommandRHI};
 
 pub struct UiData {
+    pub screen_size_logical: [f32; 2],
+    pub pixels_per_point: f32,
     pub triangles: Vec<egui::ClippedPrimitive>,
     pub textures: egui::TexturesDelta,
-}
-
-#[derive(bytemuck::Zeroable, bytemuck::Pod, Clone, Copy)]
-#[repr(C)]
-struct EguiVertex {
-    pos: [f32; 2],  // 8
-    uv: [f32; 2],   // 16
-    color: [u8; 4], // 20
-}
-
-#[derive(bytemuck::Zeroable, bytemuck::Pod, Clone, Copy)]
-#[repr(C)]
-struct UiPushData {
-    vertices: u64,
-    texture: [i32; 2],
 }
 
 #[derive(bytemuck::NoUninit, Clone, Copy)]
@@ -34,6 +21,7 @@ struct UiPushData {
 struct EguiPush {
     vertex: GpuPtr<epaint::Vertex>,
     image: CombinedImageSampler,
+    screen_size: [f32; 2],
 }
 
 pub struct UiRenderer {
@@ -57,8 +45,16 @@ impl UiRenderer {
             entry: c"fragMain",
         };
         let description = rhi::RasterInfo {
-            color_formats: &[rhi::Format::R8G8B8A8_Srgb],
+            color_formats: &[rhi::Format::R8G8B8A8_Unorm],
             cull: rhi::Cull::NONE,
+            blend_state: Some(rhi::BlendInfo {
+                color_op: rhi::BlendOp::Add,
+                src_color_factor: rhi::BlendFactor::SrcAlpha,
+                dst_color_factor: rhi::BlendFactor::OneMinusSrcAlpha,
+                alpha_op: rhi::BlendOp::Add,
+                src_alpha_factor: rhi::BlendFactor::One,
+                dst_alpha_factor: rhi::BlendFactor::DstAlpha,
+            }),
             ..Default::default()
         };
 
@@ -77,6 +73,8 @@ impl UiRenderer {
         let UiData {
             triangles,
             textures,
+            screen_size_logical,
+            pixels_per_point,
         } = update;
 
         for id in textures.free {
@@ -106,12 +104,12 @@ impl UiRenderer {
                     let mut texture_update_pass = frame.new_pass("ui texture update");
                     let texture = texture_update_pass.output_ref(
                         ImageDesc::sampled_2d(size[0], size[1], rhi::Format::R8G8B8A8_Srgb),
-                        ImageUsage::transfer().persist(&persist),
+                        ImageUsage::transfer().persist(persist),
                     );
 
                     texture_update_pass.build(move |mut ctx| {
                         let egui::ImageData::Color(data) = update.image;
-                        ctx.copy_to_image(texture, data.pixels.as_slice() /* ... */);
+                        ctx.copy_to_image(texture, data.pixels.as_slice());
                     });
                     texture
                 } else {
@@ -127,7 +125,7 @@ impl UiRenderer {
 
                     texture_upload_pass.build(move |mut ctx| {
                         let egui::ImageData::Color(data) = update.image;
-                        ctx.copy_to_image(texture, data.pixels.as_slice() /* ... */)
+                        ctx.copy_to_image(texture, data.pixels.as_slice())
                     });
                     texture
                 };
@@ -144,7 +142,6 @@ impl UiRenderer {
                         panic!()
                     };
                     let texture = self.textures.get(&id).unwrap();
-                    // TODO: maybe this is an ok API?
                     let texture = frame.get(texture);
 
                     let mut upload_pass = frame.new_pass("ui upload");
@@ -162,7 +159,7 @@ impl UiRenderer {
                         ctx.copy_to_buffer(vertex_buf, mesh.vertices.as_slice());
                         ctx.copy_to_buffer(index_buf, mesh.indices.as_slice());
                     });
-
+                    let swapchain_image = frame.swapchain_image();
                     let mut draw_pass = frame.new_pass("ui draw");
                     draw_pass.input_ref(vertex_buf, BufferUsage::read());
                     draw_pass.input_ref(index_buf, BufferUsage::index());
@@ -172,10 +169,10 @@ impl UiRenderer {
                     let shader = &self.shader;
                     draw_pass.build(move |mut ctx| {
                         let vertex_buf = ctx.get(vertex_buf);
-                        let index_buf = ctx.get(index_buf);
                         let texture = ctx.get(texture);
 
                         let push = EguiPush {
+                            screen_size: screen_size_logical,
                             vertex: vertex_buf.ptr(),
                             image: CombinedImageSampler::new(texture, sampler),
                         };
@@ -183,14 +180,27 @@ impl UiRenderer {
                         let mut render_pass = ctx.render_pass(
                             &[Attachment {
                                 image: window_image,
-                                load: Load::Load,
+                                load: Load::Clear(0.0, 0.0, 0.0, 0.0),
                                 store: true,
                             }],
                             None,
                             None,
                         );
-                        //render_pass.scissor(prim.clip_rect);
-                        shader.draw_indexed(&mut render_pass, &push, index_buf, 0);
+                        let offset = [
+                            prim.clip_rect.min.x as u32 * pixels_per_point as u32,
+                            prim.clip_rect.min.y as u32 * pixels_per_point as u32,
+                        ];
+                        let extent = (prim.clip_rect.max - prim.clip_rect.min) * pixels_per_point;
+                        let extent = [extent.x as u32, extent.y as u32];
+                        render_pass.scissor(offset, extent);
+                        shader.draw_indexed(&mut render_pass, &push, index_buf, 1);
+                        drop(render_pass);
+                        ctx.command_buffer.barrier(
+                            rhi::Stage::ColorAttachmentOutput,
+                            rhi::Stage::Transfer,
+                            rhi::Hazard::None,
+                        );
+                        ctx.blit_image(window_image, swapchain_image);
                     });
                 }
                 egui::epaint::Primitive::Callback(_callback) => panic!("unsupported"),
