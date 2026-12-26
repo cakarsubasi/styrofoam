@@ -3,7 +3,10 @@ This library does not follow semantic versioning (at least for now).
 
 ## v0.3.2
 - Added `CommandRHI::set_scissor` to dynamically set scissor state.
-- Guard against out of bounds writes to the descriptor sets 
+- Guard against out of bounds writes to the descriptor sets.
+- Baked blend state is no longer ignored.
+- Device now uses a pipeline cache.
+- `CommandRHI::barrier` now covers write-after-write hazards.
 
 ## v0.3.1
 - (Breaking) Removed `unified_image_layouts` feature from `DeviceFeatures`. It is now always assumed to exist. Devices that do not support it take a performance penalty.

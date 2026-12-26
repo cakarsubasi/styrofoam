@@ -492,7 +492,9 @@ impl CommandRHI for CommandBuffer {
                 .src_stage_mask(before.into())
                 .src_access_mask(vk::AccessFlags2::MEMORY_WRITE)
                 .dst_stage_mask(after.into())
-                .dst_access_mask(vk::AccessFlags2::MEMORY_READ)];
+                .dst_access_mask(
+                    vk::AccessFlags2::MEMORY_READ | vk::AccessFlags2::MEMORY_WRITE,
+                )];
 
             let dependency_info = vk::DependencyInfo::default().memory_barriers(&barriers);
             self.device
