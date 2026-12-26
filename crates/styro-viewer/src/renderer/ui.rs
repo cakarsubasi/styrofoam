@@ -166,7 +166,6 @@ impl UiRenderer {
                         ctx.copy_to_buffer(vertex_buf, mesh.vertices.as_slice());
                         ctx.copy_to_buffer(index_buf, mesh.indices.as_slice());
                     });
-                    let swapchain_image = frame.swapchain_image();
                     let mut draw_pass = frame.new_pass("ui draw");
                     draw_pass.input_ref(vertex_buf, BufferUsage::read());
                     draw_pass.input_ref(index_buf, BufferUsage::index());
