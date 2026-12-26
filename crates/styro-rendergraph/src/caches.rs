@@ -179,11 +179,13 @@ impl GraphResources {
     }
 
     pub fn garbage_collect(&mut self, device: &mut rhi::Device, generation_diff: usize) {
+        let should_collect_resource =
+            |info: &&ObjRef| info.generation + generation_diff <= self.generation;
         for resource in self
             .mapping
             .values()
             .flatten()
-            .filter(|info| info.generation + generation_diff <= self.generation)
+            .filter(should_collect_resource)
             .map(|info| self.resources.remove(info.idx))
         {
             match resource {
@@ -197,6 +199,9 @@ impl GraphResources {
                         .remove((heap_idx - self.image_heap_offset) as usize);
                 },
             }
+        }
+        for resource in self.mapping.values_mut() {
+            resource.retain(|x| !should_collect_resource(&x));
         }
     }
 }
