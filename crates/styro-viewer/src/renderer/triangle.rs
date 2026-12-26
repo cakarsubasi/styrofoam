@@ -3,7 +3,7 @@ use std::fs::File;
 use styro_rendergraph::{
     Attachment, Frame, Load,
     pass::GraphicsPipeline,
-    resource::{ImageHandle, Res},
+    resource::{ImageHandle, ImageUsage, Res},
 };
 use styro_rhi as rhi;
 
@@ -40,7 +40,8 @@ impl TriangleRenderer {
         frame: &mut Frame<'_, 'frame>,
         render_target: Res<ImageHandle>,
     ) {
-        let pass = frame.new_pass("Triangle");
+        let mut pass = frame.new_pass("Triangle");
+        pass.input_ref(render_target, ImageUsage::color_write());
 
         pass.build(move |mut ctx| {
             let mut pass = ctx.render_pass(

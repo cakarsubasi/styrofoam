@@ -7,7 +7,7 @@ use styro_rendergraph::resource::{
     Persistent, Res,
 };
 use styro_rendergraph::{Attachment, Frame, Load};
-use styro_rhi::{self as rhi, CommandRHI};
+use styro_rhi::{self as rhi};
 
 pub struct UiData {
     pub screen_size_logical: [f32; 2],
@@ -101,7 +101,7 @@ impl UiRenderer {
                     let persist = self.textures.get(&id).unwrap();
                     let texture = frame.get(persist);
                     let mut texture_update_pass = frame.new_pass("ui texture update");
-                    texture_update_pass.input_ref(texture, ImageUsage::transfer());
+                    texture_update_pass.input_ref(texture, ImageUsage::transfer_read());
 
                     texture_update_pass.build(move |mut ctx| {
                         let egui::ImageData::Color(data) = update.image;
@@ -125,7 +125,7 @@ impl UiRenderer {
                             size[1] as u32,
                             rhi::Format::R8G8B8A8_Srgb,
                         ),
-                        ImageUsage::transfer().persist(&persist),
+                        ImageUsage::transfer_write().persist(&persist),
                     );
 
                     self.textures.insert(id, persist);
@@ -155,11 +155,11 @@ impl UiRenderer {
 
                     let vertex_buf = upload_pass.output_ref(
                         BufferDesc::upload(mesh.vertices.len() * size_of::<epaint::Vertex>()),
-                        BufferUsage::write(),
+                        BufferUsage::transfer_write(),
                     );
                     let index_buf = upload_pass.output_ref(
                         BufferDesc::upload(mesh.indices.len() * size_of::<u32>()),
-                        BufferUsage::write(),
+                        BufferUsage::transfer_write(),
                     );
 
                     upload_pass.build(move |mut ctx| {
@@ -167,8 +167,8 @@ impl UiRenderer {
                         ctx.copy_to_buffer(index_buf, mesh.indices.as_slice());
                     });
                     let mut draw_pass = frame.new_pass("ui draw");
-                    draw_pass.input_ref(vertex_buf, BufferUsage::read());
-                    draw_pass.input_ref(index_buf, BufferUsage::index());
+                    draw_pass.input_ref(vertex_buf, BufferUsage::shader_read());
+                    draw_pass.input_ref(index_buf, BufferUsage::index_read());
                     draw_pass.input_ref(window_image, ImageUsage::color_write());
                     draw_pass.input_ref(texture, ImageUsage::sampled());
 

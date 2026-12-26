@@ -185,14 +185,32 @@ impl<T> Res<T> {
     }
 }
 
+#[derive(Clone, Copy)]
+pub enum AccessType {
+    Read,
+    Write,
+}
+
+#[derive(Clone, Copy)]
+pub enum Stage {
+    Transfer,
+    RenderPass,
+}
+
 pub trait ResourceUsage {
     fn persist_id(&self) -> Option<PersistentId>;
+
+    fn access_type(&self) -> AccessType;
+
+    fn stage(&self) -> Stage;
 }
 
 pub enum BufferUsageType {
+    TransferRead,
+    TransferWrite,
     ShaderRead,
     ShaderWrite,
-    Index,
+    IndexRead,
 }
 
 pub struct BufferUsage {
@@ -201,23 +219,37 @@ pub struct BufferUsage {
 }
 
 impl BufferUsage {
-    pub fn read() -> Self {
+    pub fn transfer_read() -> Self {
+        Self {
+            usage: BufferUsageType::TransferRead,
+            persist: None,
+        }
+    }
+
+    pub fn transfer_write() -> Self {
+        Self {
+            usage: BufferUsageType::TransferWrite,
+            persist: None,
+        }
+    }
+
+    pub fn shader_read() -> Self {
         Self {
             usage: BufferUsageType::ShaderRead,
             persist: None,
         }
     }
 
-    pub fn write() -> Self {
+    pub fn shader_write() -> Self {
         Self {
             usage: BufferUsageType::ShaderWrite,
             persist: None,
         }
     }
 
-    pub fn index() -> Self {
+    pub fn index_read() -> Self {
         Self {
-            usage: BufferUsageType::Index,
+            usage: BufferUsageType::IndexRead,
             persist: None,
         }
     }
@@ -226,6 +258,26 @@ impl BufferUsage {
 impl ResourceUsage for BufferUsage {
     fn persist_id(&self) -> Option<PersistentId> {
         self.persist.map(|id| id.get() as usize)
+    }
+
+    fn access_type(&self) -> AccessType {
+        match self.usage {
+            BufferUsageType::ShaderRead => AccessType::Read,
+            BufferUsageType::ShaderWrite => AccessType::Write,
+            BufferUsageType::IndexRead => AccessType::Read,
+            BufferUsageType::TransferRead => AccessType::Read,
+            BufferUsageType::TransferWrite => AccessType::Write,
+        }
+    }
+
+    fn stage(&self) -> Stage {
+        match self.usage {
+            BufferUsageType::TransferRead => Stage::Transfer,
+            BufferUsageType::TransferWrite => Stage::Transfer,
+            BufferUsageType::ShaderRead => Stage::RenderPass,
+            BufferUsageType::ShaderWrite => Stage::RenderPass,
+            BufferUsageType::IndexRead => Stage::RenderPass,
+        }
     }
 }
 
@@ -298,9 +350,11 @@ impl ImageDesc {
 }
 
 pub enum ImageUsageType {
-    Transfer,
+    TransferRead,
+    TransferWrite,
     ColorAttachmentWrite,
-    SampledRead,
+    ShaderRead,
+    ShaderWrite,
 }
 
 pub struct ImageUsage {
@@ -312,12 +366,39 @@ impl ResourceUsage for ImageUsage {
     fn persist_id(&self) -> Option<PersistentId> {
         self.persist.map(|id| id.get() as usize)
     }
+
+    fn access_type(&self) -> AccessType {
+        match self.usage {
+            ImageUsageType::TransferRead => AccessType::Read,
+            ImageUsageType::TransferWrite => AccessType::Write,
+            ImageUsageType::ColorAttachmentWrite => AccessType::Write,
+            ImageUsageType::ShaderRead => AccessType::Read,
+            ImageUsageType::ShaderWrite => AccessType::Write,
+        }
+    }
+
+    fn stage(&self) -> Stage {
+        match self.usage {
+            ImageUsageType::TransferRead => Stage::Transfer,
+            ImageUsageType::TransferWrite => Stage::Transfer,
+            ImageUsageType::ColorAttachmentWrite => Stage::RenderPass,
+            ImageUsageType::ShaderRead => Stage::RenderPass,
+            ImageUsageType::ShaderWrite => Stage::RenderPass,
+        }
+    }
 }
 
 impl ImageUsage {
-    pub fn transfer() -> Self {
+    pub fn transfer_read() -> Self {
         Self {
-            usage: ImageUsageType::Transfer,
+            usage: ImageUsageType::TransferRead,
+            persist: None,
+        }
+    }
+
+    pub fn transfer_write() -> Self {
+        Self {
+            usage: ImageUsageType::TransferWrite,
             persist: None,
         }
     }
@@ -331,7 +412,14 @@ impl ImageUsage {
 
     pub fn sampled() -> Self {
         Self {
-            usage: ImageUsageType::SampledRead,
+            usage: ImageUsageType::ShaderRead,
+            persist: None,
+        }
+    }
+
+    pub fn storage() -> Self {
+        Self {
+            usage: ImageUsageType::ShaderWrite,
             persist: None,
         }
     }

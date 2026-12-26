@@ -49,7 +49,7 @@ impl Renderer {
                 styro_rhi::SampleCount::X1,
                 styro_rhi::Format::R8G8B8A8_Unorm,
             ),
-            ImageUsage::transfer(),
+            ImageUsage::color_write(),
         );
         frame_buffer_pass.build(move |mut ctx| {
             let _ = ctx.render_pass(
@@ -68,7 +68,8 @@ impl Renderer {
             .run(&mut frame, render_target, ui_data);
 
         let mut copy_to_swapchain = frame.new_pass("copy to swapchain");
-        copy_to_swapchain.input_ref(render_target, ImageUsage::transfer());
+        copy_to_swapchain.input_ref(render_target, ImageUsage::transfer_read());
+        copy_to_swapchain.input_ref(swapchain_image, ImageUsage::transfer_write());
 
         copy_to_swapchain.build(move |mut ctx| {
             ctx.blit_image(render_target, swapchain_image);
