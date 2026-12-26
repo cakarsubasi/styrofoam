@@ -403,6 +403,7 @@ impl DeviceRHI for Device {
 
         let color_blend_attachments = if let Some(blend) = description.blend_state {
             [vk::PipelineColorBlendAttachmentState::default()
+                .blend_enable(true)
                 .color_blend_op(blend.color_op.into())
                 .src_color_blend_factor(blend.src_color_factor.into())
                 .dst_color_blend_factor(blend.dst_color_factor.into())
@@ -560,6 +561,7 @@ impl DeviceRHI for Device {
 
         let color_blend_attachments = if let Some(blend) = description.blend_state {
             [vk::PipelineColorBlendAttachmentState::default()
+                .blend_enable(true)
                 .color_blend_op(blend.color_op.into())
                 .src_color_blend_factor(blend.src_color_factor.into())
                 .dst_color_blend_factor(blend.dst_color_factor.into())
