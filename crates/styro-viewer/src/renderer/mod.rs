@@ -1,3 +1,5 @@
+use styro_rendergraph::Attachment;
+use styro_rendergraph::Load;
 use styro_rendergraph::RenderGraph;
 use styro_rendergraph::resource::ImageDesc;
 use styro_rendergraph::resource::ImageUsage;
@@ -21,8 +23,8 @@ impl Renderer {
         let mut render_graph = RenderGraph::new(raw_display_handle, raw_window_handle);
 
         let persistent_renderers = PersistentRenderers {
-            _ui: UiRenderer::new(render_graph.device_mut()),
-            triangle: TriangleRenderer::new(render_graph.device_mut()),
+            ui: UiRenderer::new(render_graph.device_mut()),
+            _triangle: TriangleRenderer::new(render_graph.device_mut()),
         };
 
         Self {
@@ -31,33 +33,51 @@ impl Renderer {
         }
     }
 
-    pub fn run(&mut self, _ui_data: UiData) {
+    pub fn run(&mut self, ui_data: UiData) {
         let mut frame = self.render_graph.new_frame();
 
         let swapchain_image = frame.swapchain_image();
 
         let mut frame_buffer_pass = frame.new_pass("create frame buffer");
+        let physical_view_size_x = ui_data.screen_size_logical[0] * ui_data.pixels_per_point;
+        let physical_view_size_y = ui_data.screen_size_logical[1] * ui_data.pixels_per_point;
+
         let render_target = frame_buffer_pass.output_ref(
-            ImageDesc::sampled_2d(1600, 800, styro_rhi::Format::R8G8B8A8_Unorm),
+            ImageDesc::color_attachment(
+                physical_view_size_x as u32,
+                physical_view_size_y as u32,
+                styro_rhi::SampleCount::X1,
+                styro_rhi::Format::R8G8B8A8_Unorm,
+            ),
             ImageUsage::transfer(),
         );
-        frame_buffer_pass.build(|_| {});
+        frame_buffer_pass.build(move |mut ctx| {
+            let _ = ctx.render_pass(
+                &[Attachment {
+                    image: render_target,
+                    load: Load::Clear(0.1, 0.1, 0.1, 0.0),
+                    store: true,
+                }],
+                None,
+                None,
+            );
+        });
 
         self.persistent_renderers
-            ._ui
-            .run(&mut frame, render_target, _ui_data);
+            .ui
+            .run(&mut frame, render_target, ui_data);
 
-        //let mut copy_to_swapchain = frame.new_pass("copy to swapchain");
-        //copy_to_swapchain.input_ref(render_target, ImageUsage::transfer());
+        let mut copy_to_swapchain = frame.new_pass("copy to swapchain");
+        copy_to_swapchain.input_ref(render_target, ImageUsage::transfer());
 
-        //copy_to_swapchain.build(move |mut ctx| {
-        //    ctx.blit_image(render_target, swapchain_image);
-        //});
+        copy_to_swapchain.build(move |mut ctx| {
+            ctx.blit_image(render_target, swapchain_image);
+        });
         frame.run();
     }
 }
 
 pub struct PersistentRenderers {
-    triangle: TriangleRenderer,
-    _ui: UiRenderer,
+    _triangle: TriangleRenderer,
+    ui: UiRenderer,
 }

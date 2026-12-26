@@ -452,6 +452,11 @@ impl<'graph, 'frame> RenderGraph {
     }
 }
 
+pub struct ImageRegion {
+    pub offset: [u32; 3],
+    pub extent: [u32; 3],
+}
+
 impl<'graph, 'pass> PassContext<'graph, 'pass> {
     fn get_backing<T: LogicalResource>(&self, resource: Res<T>) -> &T::PhysicalResource {
         let caches = &self.graph.caches;
@@ -482,6 +487,7 @@ impl<'graph, 'pass> PassContext<'graph, 'pass> {
         &mut self,
         image: Res<ImageHandle>,
         data: &[T], /* something goes here */
+        region: Option<ImageRegion>,
     ) {
         let physical = self.get_backing(image);
         let dst_image = physical.owner;
@@ -489,8 +495,12 @@ impl<'graph, 'pass> PassContext<'graph, 'pass> {
         let data_bytes: &[u8] = bytemuck::cast_slice(data);
         let staging = self.graph.caches.bump[self.frame_in_flight_index].bump(data_bytes);
 
-        self.command_buffer
-            .copy_to_image(staging, dst_image.full_region());
+        let region = if let Some(region) = region {
+            dst_image.crop(region.offset, region.extent)
+        } else {
+            dst_image.full_region()
+        };
+        self.command_buffer.copy_to_image(staging, region);
     }
 
     pub fn blit_image(&mut self, src_image: Res<ImageHandle>, dst_image: Res<ImageHandle>) {

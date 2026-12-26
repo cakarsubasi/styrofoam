@@ -234,12 +234,6 @@ pub struct ImageHandle {
     heap_idx: u32,
 }
 
-impl ImageHandle {
-    pub(crate) unsafe fn from_idx(heap_idx: u32) -> Self {
-        Self { heap_idx }
-    }
-}
-
 impl LogicalResource for ImageHandle {
     type Descriptor = ImageDesc;
 
@@ -274,11 +268,28 @@ impl LogicalResourceDescriptor for ImageDesc {
 }
 
 impl ImageDesc {
-    pub fn sampled_2d(width: usize, height: usize, format: rhi::Format) -> Self {
+    pub fn color_attachment(
+        width: u32,
+        height: u32,
+        samples: rhi::SampleCount,
+        format: rhi::Format,
+    ) -> Self {
         Self {
             desc: rhi::ImageInfo {
                 ty: rhi::ImageType::Type2D,
-                dimensions: [width as u32, height as u32, 1],
+                dimensions: [width, height, 1],
+                sample_count: samples,
+                format,
+                ..Default::default()
+            },
+        }
+    }
+
+    pub fn sampled_2d(width: u32, height: u32, format: rhi::Format) -> Self {
+        Self {
+            desc: rhi::ImageInfo {
+                ty: rhi::ImageType::Type2D,
+                dimensions: [width, height, 1],
                 format,
                 ..Default::default()
             },
