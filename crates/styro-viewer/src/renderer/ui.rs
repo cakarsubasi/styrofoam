@@ -101,7 +101,7 @@ impl UiRenderer {
                     let persist = self.textures.get(&id).unwrap();
                     let texture = frame.get(persist);
                     let mut texture_update_pass = frame.new_pass("ui texture update");
-                    texture_update_pass.input_ref(texture, ImageUsage::transfer_read());
+                    texture_update_pass.input_ref(texture, ImageUsage::transfer_write());
 
                     texture_update_pass.build(move |mut ctx| {
                         let egui::ImageData::Color(data) = update.image;
@@ -155,11 +155,11 @@ impl UiRenderer {
 
                     let vertex_buf = upload_pass.output_ref(
                         BufferDesc::upload(mesh.vertices.len() * size_of::<epaint::Vertex>()),
-                        BufferUsage::transfer_write(),
+                        BufferUsage::host_write(),
                     );
                     let index_buf = upload_pass.output_ref(
                         BufferDesc::upload(mesh.indices.len() * size_of::<u32>()),
-                        BufferUsage::transfer_write(),
+                        BufferUsage::host_write(),
                     );
 
                     upload_pass.build(move |mut ctx| {

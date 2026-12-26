@@ -193,6 +193,7 @@ pub enum AccessType {
 
 #[derive(Clone, Copy)]
 pub enum Stage {
+    Host,
     Transfer,
     RenderPass,
 }
@@ -206,6 +207,7 @@ pub trait ResourceUsage {
 }
 
 pub enum BufferUsageType {
+    HostWrite,
     TransferRead,
     TransferWrite,
     ShaderRead,
@@ -219,6 +221,13 @@ pub struct BufferUsage {
 }
 
 impl BufferUsage {
+    pub fn host_write() -> Self {
+        Self {
+            usage: BufferUsageType::HostWrite,
+            persist: None,
+        }
+    }
+
     pub fn transfer_read() -> Self {
         Self {
             usage: BufferUsageType::TransferRead,
@@ -262,6 +271,7 @@ impl ResourceUsage for BufferUsage {
 
     fn access_type(&self) -> AccessType {
         match self.usage {
+            BufferUsageType::HostWrite => AccessType::Write,
             BufferUsageType::ShaderRead => AccessType::Read,
             BufferUsageType::ShaderWrite => AccessType::Write,
             BufferUsageType::IndexRead => AccessType::Read,
@@ -272,6 +282,7 @@ impl ResourceUsage for BufferUsage {
 
     fn stage(&self) -> Stage {
         match self.usage {
+            BufferUsageType::HostWrite => Stage::Host,
             BufferUsageType::TransferRead => Stage::Transfer,
             BufferUsageType::TransferWrite => Stage::Transfer,
             BufferUsageType::ShaderRead => Stage::RenderPass,
