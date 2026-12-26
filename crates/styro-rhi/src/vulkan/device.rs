@@ -29,6 +29,7 @@ pub(super) struct DeviceHandles {
     pub allocator: ManuallyDrop<vk_mem::Allocator>,
     pub limits: vk::PhysicalDeviceLimits,
     pub format_features: HashMap<Format, vk::FormatFeatureFlags2>,
+    pub pipeline_cache: vk::PipelineCache,
     // Extensions
     pub debug_utils: ext::debug_utils::Device,
     pub descriptor_heap: Option<ext::descriptor_heap::Device>,
@@ -54,6 +55,8 @@ impl DeviceHandles {
 impl Drop for DeviceHandles {
     fn drop(&mut self) {
         unsafe {
+            self.inner.destroy_pipeline_cache(self.pipeline_cache, None);
+
             // Pipelines have an Arc to DeviceHandles so this is fine
             if let Some(descriptor_indexing) = &mut self.descriptor_indexing {
                 descriptor_indexing.destroy(&self.inner);
@@ -132,6 +135,10 @@ impl Device {
                 format_features.insert(format, properties);
             }
 
+            let pipeline_cache = device
+                .create_pipeline_cache(&vk::PipelineCacheCreateInfo::default(), None)
+                .unwrap();
+
             let handles = Arc::new(DeviceHandles {
                 instance,
                 inner: device,
@@ -139,6 +146,8 @@ impl Device {
                 limits: properties.limits,
                 format_features,
                 allocator: ManuallyDrop::new(allocator),
+                pipeline_cache,
+                // Extension FP tables
                 debug_utils: debug_utils_loader,
                 descriptor_heap: descriptor_heap_loader,
                 descriptor_heap_props: descriptor_heap_props,
@@ -323,7 +332,7 @@ impl DeviceRHI for Device {
         unsafe {
             let pipelines = self
                 .device()
-                .create_compute_pipelines(vk::PipelineCache::null(), &create_infos, None)
+                .create_compute_pipelines(self.handles.pipeline_cache, &create_infos, None)
                 .unwrap();
 
             Self::Pipeline {
@@ -473,7 +482,7 @@ impl DeviceRHI for Device {
             let pipelines = self
                 .device()
                 .create_graphics_pipelines(
-                    vk::PipelineCache::null(), // todo: pipeline cache
+                    self.handles.pipeline_cache,
                     &[graphics_pipeline_create_info],
                     None,
                 )
@@ -636,7 +645,7 @@ impl DeviceRHI for Device {
             let pipelines = self
                 .device()
                 .create_graphics_pipelines(
-                    vk::PipelineCache::null(),
+                    self.handles.pipeline_cache,
                     &[graphics_pipeline_create_info],
                     None,
                 )
