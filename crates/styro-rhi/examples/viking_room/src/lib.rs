@@ -112,8 +112,8 @@ fn generate_mipmaps(command_buffer: &mut rhi::CommandBuffer, texture: rhi::GpuIm
     for level in 1..info.mip_count {
         // Wait for the previous level to be written before reading from it
         command_buffer.barrier(
-            rhi::Stage::Transfer,
-            rhi::Stage::Transfer,
+            rhi::Stage::TRANSFER,
+            rhi::Stage::TRANSFER,
             rhi::Hazard::None,
         );
         // The regions differ in size, so this is a linearly filtered blit
@@ -148,7 +148,7 @@ pub fn create_texture_blocking(
     let mut command_buffer = queue.begin_recording(0);
     command_buffer.copy_to_image(staging, texture.full_region());
     generate_mipmaps(&mut command_buffer, texture);
-    command_buffer.signal_after(rhi::Stage::Transfer, &upload_semaphore, 1);
+    command_buffer.signal_after(rhi::Stage::TRANSFER, &upload_semaphore, 1);
     unsafe { queue.submit(&[command_buffer]).unwrap() };
 
     // Wait for the submission, after which the staging buffer is no longer in use

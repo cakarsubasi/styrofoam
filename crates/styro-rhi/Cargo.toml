@@ -10,6 +10,7 @@ crate-type = ["rlib"]
 
 [dependencies]
 ash = { workspace = true }
+bitflags = { workspace = true }
 ash-window = { workspace = true }
 vk-mem = { workspace = true }
 bytemuck = { workspace = true }

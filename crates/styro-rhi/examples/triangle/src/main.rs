@@ -105,7 +105,7 @@ impl ApplicationHandler for App {
                     command_buffer.draw(&[], 3, 1);
                     command_buffer.end_rendering();
 
-                    command_buffer.signal_after(rhi::Stage::BottomOfPipe, &semaphore, *frame_index);
+                    command_buffer.signal_after(rhi::Stage::BOTTOM_OF_PIPE, &semaphore, *frame_index);
 
                     unsafe { queue.submit(&[command_buffer]).unwrap() };
                     window.pre_present_notify();

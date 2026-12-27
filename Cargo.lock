@@ -2760,6 +2760,7 @@ version = "0.3.2"
 dependencies = [
  "ash",
  "ash-window",
+ "bitflags 2.13.1",
  "bytemuck",
  "enum-iterator",
  "raw-window-handle",

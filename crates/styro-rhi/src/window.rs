@@ -35,7 +35,7 @@
 //!
 //!     // Perform rendering commands here
 //!
-//!     command_buffer.signal_after(Stage::BottomOfPipe, frame_semaphore, next_frame);
+//!     command_buffer.signal_after(Stage::BOTTOM_OF_PIPE, frame_semaphore, next_frame);
 //!
 //!     graphics_queue.submit(&[command_buffer]).unwrap();
 //!     swapchain.present(swapchain_image).unwrap();

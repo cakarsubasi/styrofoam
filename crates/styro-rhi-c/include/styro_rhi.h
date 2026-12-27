@@ -285,38 +285,6 @@ typedef enum StyImageUsage {
   STY_IMAGE_USAGE_TRANSIENT_ATTACHMENT,
 } StyImageUsage;
 
-enum StyStage
-#if defined(__cplusplus) || __STDC_VERSION__ >= 202311L
-  : uint64_t
-#endif // defined(__cplusplus) || __STDC_VERSION__ >= 202311L
- {
-  STY_STAGE_NONE = 0,
-  STY_STAGE_TOP_OF_PIPE = 1,
-  STY_STAGE_DRAW_INDIRECT = 2,
-  STY_STAGE_VERTEX_SHADER = 8,
-  STY_STAGE_FRAGMENT_SHADER = 128,
-  STY_STAGE_EARLY_FRAGMENT_TESTS = 256,
-  STY_STAGE_LATE_FRAGMENT_TESTS = 512,
-  STY_STAGE_COLOR_ATTACHMENT_OUTPUT = 1024,
-  STY_STAGE_COMPUTE_SHADER = 2048,
-  STY_STAGE_TRANSFER = 4096,
-  STY_STAGE_BOTTOM_OF_PIPE = 8192,
-  STY_STAGE_HOST = 16384,
-  STY_STAGE_ALL_GRAPHICS = 32768,
-  STY_STAGE_ALL_COMMANDS = 65536,
-  STY_STAGE_COPY = 4294967296,
-  STY_STAGE_BLIT = 17179869184,
-  STY_STAGE_TASK_SHADER = 524288,
-  STY_STAGE_MESH_SHADER = 1048576,
-};
-#ifndef __cplusplus
-#if __STDC_VERSION__ >= 202311L
-typedef enum StyStage StyStage;
-#else
-typedef uint64_t StyStage;
-#endif // __STDC_VERSION__ >= 202311L
-#endif // __cplusplus
-
 typedef enum StyHazard {
   STY_HAZARD_NONE = 0,
   STY_HAZARD_INDIRECT_BUFFER = 1,
@@ -505,6 +473,26 @@ typedef struct StyImageCopyRegion {
   uint32_t baseLayer;
   uint32_t layerCount;
 } StyImageCopyRegion;
+
+typedef uint64_t StyStage;
+#define STY_STAGE_NONE (uint64_t)0
+#define STY_STAGE_TOP_OF_PIPE (uint64_t)1
+#define STY_STAGE_DRAW_INDIRECT (uint64_t)2
+#define STY_STAGE_VERTEX_SHADER (uint64_t)8
+#define STY_STAGE_FRAGMENT_SHADER (uint64_t)128
+#define STY_STAGE_EARLY_FRAGMENT_TESTS (uint64_t)256
+#define STY_STAGE_LATE_FRAGMENT_TESTS (uint64_t)512
+#define STY_STAGE_COLOR_ATTACHMENT_OUTPUT (uint64_t)1024
+#define STY_STAGE_COMPUTE_SHADER (uint64_t)2048
+#define STY_STAGE_TRANSFER (uint64_t)4096
+#define STY_STAGE_BOTTOM_OF_PIPE (uint64_t)8192
+#define STY_STAGE_HOST (uint64_t)16384
+#define STY_STAGE_ALL_GRAPHICS (uint64_t)32768
+#define STY_STAGE_ALL_COMMANDS (uint64_t)65536
+#define STY_STAGE_COPY (uint64_t)4294967296
+#define STY_STAGE_BLIT (uint64_t)17179869184
+#define STY_STAGE_TASK_SHADER (uint64_t)524288
+#define STY_STAGE_MESH_SHADER (uint64_t)1048576
 
 typedef struct StySemaphore {
   uint64_t handle;

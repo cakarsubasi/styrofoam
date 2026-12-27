@@ -1,7 +1,9 @@
 use std::{env, fs, path::PathBuf};
 
-// Enum values which cbindgen splits into words incorrectly. It has no per variant renaming.
-const RENAMES: [(&str, &str); 5] = [
+// Enum values which cbindgen splits into words incorrectly, and flag prefixes which do not match
+// the enum ones. It has no per variant renaming.
+const RENAMES: [(&str, &str); 6] = [
+    ("StyStage_", "STY_STAGE_"),
     ("STY_IMAGE_TYPE_TYPE1_D", "STY_IMAGE_TYPE_1D"),
     ("STY_IMAGE_TYPE_TYPE2_D", "STY_IMAGE_TYPE_2D"),
     ("STY_IMAGE_TYPE_TYPE3_D", "STY_IMAGE_TYPE_3D"),

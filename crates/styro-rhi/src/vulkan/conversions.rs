@@ -193,26 +193,8 @@ impl From<SamplerAddressMode> for vk::SamplerAddressMode {
 
 impl From<Stage> for vk::PipelineStageFlags2 {
     fn from(value: Stage) -> Self {
-        match value {
-            Stage::None => vk::PipelineStageFlags2::NONE,
-            Stage::TopOfPipe => vk::PipelineStageFlags2::TOP_OF_PIPE,
-            Stage::DrawIndirect => vk::PipelineStageFlags2::DRAW_INDIRECT,
-            Stage::VertexShader => vk::PipelineStageFlags2::VERTEX_SHADER,
-            Stage::FragmentShader => vk::PipelineStageFlags2::FRAGMENT_SHADER,
-            Stage::EarlyFragmentTests => vk::PipelineStageFlags2::EARLY_FRAGMENT_TESTS,
-            Stage::LateFragmentTests => vk::PipelineStageFlags2::LATE_FRAGMENT_TESTS,
-            Stage::ColorAttachmentOutput => vk::PipelineStageFlags2::COLOR_ATTACHMENT_OUTPUT,
-            Stage::ComputeShader => vk::PipelineStageFlags2::COMPUTE_SHADER,
-            Stage::Transfer => vk::PipelineStageFlags2::TRANSFER,
-            Stage::BottomOfPipe => vk::PipelineStageFlags2::BOTTOM_OF_PIPE,
-            Stage::AllGraphics => vk::PipelineStageFlags2::ALL_GRAPHICS,
-            Stage::AllCommands => vk::PipelineStageFlags2::ALL_COMMANDS,
-            Stage::Host => vk::PipelineStageFlags2::HOST,
-            Stage::Copy => vk::PipelineStageFlags2::COPY,
-            Stage::Blit => vk::PipelineStageFlags2::BLIT,
-            Stage::TaskShader => vk::PipelineStageFlags2::TASK_SHADER_EXT,
-            Stage::MeshShader => vk::PipelineStageFlags2::MESH_SHADER_EXT,
-        }
+        // The flag values are the same as Vulkan's
+        vk::PipelineStageFlags2::from_raw(value.bits())
     }
 }
 

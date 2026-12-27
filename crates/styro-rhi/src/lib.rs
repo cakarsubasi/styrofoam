@@ -1172,85 +1172,89 @@ pub trait QueueRHI {
     unsafe fn submit(&mut self, command_buffers: &[Self::CommandBuffer]) -> Result<(), Error>;
 }
 
-/// Pipeline stage flags
-///
-/// Used for synchronization. See [CommandRHI::wait_before] and [CommandRHI::signal_after] for synchronization between
-/// queue submissions and with the host. See [CommandRHI::barrier] and [CommandRHI::image_barrier] for synchronization
-/// within a command buffer.
-#[repr(u64)]
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub enum Stage {
-    /// No stage
-    None = 0x0,
-    /// "Stage" before all pipeline stages
+bitflags::bitflags! {
+    /// Pipeline stage flags
     ///
-    /// If set to before, equivalent to [Stage::None]. If set to after, equivalent to [Stage::AllCommands].
-    TopOfPipe = 0x1,
-    /// Stage where indirect draw and indirect dispatch commands are issued
+    /// Used for synchronization. See [CommandRHI::wait_before] and [CommandRHI::signal_after] for synchronization between
+    /// queue submissions and with the host. See [CommandRHI::barrier] and [CommandRHI::image_barrier] for synchronization
+    /// within a command buffer.
     ///
-    /// This happens before [Stage::ComputeShader], [Stage::VertexShader], [Stage::TaskShader], and
-    /// [Stage::MeshShader] depending on the pipeline.
-    DrawIndirect = 0x2,
-    /// Vertex shader stage
-    ///
-    /// Happens before [Stage::FragmentShader]
-    VertexShader = 0x8,
-    /// Fragment or pixel shader stage
-    ///
-    /// Happens after [Stage::EarlyFragmentTests] and [Stage::VertexShader]. Happens before [Stage::LateFragmentTests]
-    FragmentShader = 0x80,
-    /// The early fragment tests stage
-    ///
-    /// This stage includes depth and stencil tests before fragment shading and depth/stencil load operations.
-    ///
-    /// Happens before [Stage::FragmentShader].
-    EarlyFragmentTests = 0x100,
-    /// The late fragment tests stage
-    ///
-    /// This stage includes depth and stencil tests after fragment shading and depth/stencil store operations.
-    ///
-    /// Happens after [Stage::FragmentShader] and before [Stage::ColorAttachmentOutput].
-    LateFragmentTests = 0x200,
-    /// Final color output stage
-    ///
-    /// This stage includes load and store operations for color attachments, blending, and multisample resolve operations.
-    ///
-    /// Happens after [Stage::LateFragmentTests].
-    ColorAttachmentOutput = 0x400,
-    /// Compute shader stage
-    ComputeShader = 0x800,
-    /// Transfer operations stage
-    ///
-    /// This stage includes [Stage::Copy], [Stage::Resolve], [Stage::Blit] and [Stage::Clear].
-    Transfer = 0x1000,
-    /// "Stage" after all pipeline stages
-    ///
-    /// If set to before, equivalent to [Stage::AllCommands], if set to after, equivalent to [Stage::None].
-    BottomOfPipe = 0x2000,
-    /// Host reads and writes of device memory
-    ///
-    /// Not a pipeline stage, but indicates to the device of potential hazards with host memory accesses.
-    Host = 0x4000,
-    /// All graphics commands
-    ///
-    /// [Stage::ColorAttachmentOutput] is the "last" graphics command in a pipeline.
-    AllGraphics = 0x8000,
-    /// All commands that the queue supports
-    AllCommands = 0x10000,
-    /// Copy commands
-    Copy = 0x100000000,
-    /// Blit commands
-    // TODO: should probably split copy and blit again
-    Blit = 0x400000000,
-    /// Task shader stage
-    ///
-    /// If it exists, happens before [Stage::MeshShader] and is unsequenced relative to other graphics pipeline
-    /// stages.
-    TaskShader = 0x00080000,
-    /// Mesh shader stage
-    ///
-    /// Happens before [Stage::FragmentShader] and is unsequenced relative to other graphics pipeline stages.
-    MeshShader = 0x00100000,
+    /// Flags can be combined with `|` to refer to several stages at once.
+    #[repr(transparent)]
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+    pub struct Stage: u64 {
+        /// No stage
+        const NONE = 0x0;
+        /// "Stage" before all pipeline stages
+        ///
+        /// If set to before, equivalent to [Stage::NONE]. If set to after, equivalent to [Stage::ALL_COMMANDS].
+        const TOP_OF_PIPE = 0x1;
+        /// Stage where indirect draw and indirect dispatch commands are issued
+        ///
+        /// This happens before [Stage::COMPUTE_SHADER], [Stage::VERTEX_SHADER], [Stage::TASK_SHADER], and
+        /// [Stage::MESH_SHADER] depending on the pipeline.
+        const DRAW_INDIRECT = 0x2;
+        /// Vertex shader stage
+        ///
+        /// Happens before [Stage::FRAGMENT_SHADER]
+        const VERTEX_SHADER = 0x8;
+        /// Fragment or pixel shader stage
+        ///
+        /// Happens after [Stage::EARLY_FRAGMENT_TESTS] and [Stage::VERTEX_SHADER]. Happens before [Stage::LATE_FRAGMENT_TESTS]
+        const FRAGMENT_SHADER = 0x80;
+        /// The early fragment tests stage
+        ///
+        /// This stage includes depth and stencil tests before fragment shading and depth/stencil load operations.
+        ///
+        /// Happens before [Stage::FRAGMENT_SHADER].
+        const EARLY_FRAGMENT_TESTS = 0x100;
+        /// The late fragment tests stage
+        ///
+        /// This stage includes depth and stencil tests after fragment shading and depth/stencil store operations.
+        ///
+        /// Happens after [Stage::FRAGMENT_SHADER] and before [Stage::COLOR_ATTACHMENT_OUTPUT].
+        const LATE_FRAGMENT_TESTS = 0x200;
+        /// Final color output stage
+        ///
+        /// This stage includes load and store operations for color attachments, blending, and multisample resolve operations.
+        ///
+        /// Happens after [Stage::LATE_FRAGMENT_TESTS].
+        const COLOR_ATTACHMENT_OUTPUT = 0x400;
+        /// Compute shader stage
+        const COMPUTE_SHADER = 0x800;
+        /// Transfer operations stage
+        ///
+        /// This stage includes [Stage::COPY] and [Stage::BLIT], as well as resolve and clear commands.
+        const TRANSFER = 0x1000;
+        /// "Stage" after all pipeline stages
+        ///
+        /// If set to before, equivalent to [Stage::ALL_COMMANDS], if set to after, equivalent to [Stage::NONE].
+        const BOTTOM_OF_PIPE = 0x2000;
+        /// Host reads and writes of device memory
+        ///
+        /// Not a pipeline stage, but indicates to the device of potential hazards with host memory accesses.
+        const HOST = 0x4000;
+        /// All graphics commands
+        ///
+        /// [Stage::COLOR_ATTACHMENT_OUTPUT] is the "last" graphics command in a pipeline.
+        const ALL_GRAPHICS = 0x8000;
+        /// All commands that the queue supports
+        const ALL_COMMANDS = 0x10000;
+        /// Copy commands
+        const COPY = 0x100000000;
+        /// Blit commands
+        // TODO: should probably split copy and blit again
+        const BLIT = 0x400000000;
+        /// Task shader stage
+        ///
+        /// If it exists, happens before [Stage::MESH_SHADER] and is unsequenced relative to other graphics pipeline
+        /// stages.
+        const TASK_SHADER = 0x00080000;
+        /// Mesh shader stage
+        ///
+        /// Happens before [Stage::FRAGMENT_SHADER] and is unsequenced relative to other graphics pipeline stages.
+        const MESH_SHADER = 0x00100000;
+    }
 }
 
 /// Pipeline hazard
@@ -1270,12 +1274,12 @@ pub enum Hazard {
     /// Indirect dispatch/draw buffer write-read hazard
     ///
     /// Indicates to the GPU that any indirect dispatches must wait until source writes to indirect buffers
-    /// are made available. You will most likely use this with ([Stage::ComputeShader], [Stage::ComputeShader])
-    /// or ([Stage::ComputeShader], [Stage::DrawIndirect]).
+    /// are made available. You will most likely use this with ([Stage::COMPUTE_SHADER], [Stage::COMPUTE_SHADER])
+    /// or ([Stage::COMPUTE_SHADER], [Stage::DRAW_INDIRECT]).
     IndirectBuffer = 0x1,
     /// Descriptor heap write-read hazard
     ///
-    /// Indicates that the source stage (usually [Stage::ComputeShader]) writes to the descriptor heap.
+    /// Indicates that the source stage (usually [Stage::COMPUTE_SHADER]) writes to the descriptor heap.
     DescriptorHeap = 0x2,
     /// Flush all caches
     ///
@@ -1388,7 +1392,7 @@ pub trait CommandRHI {
     /// ```
     /// command_buffer.draw(...);     // A
     /// command_buffer.dispatch(...); // B
-    /// command_buffer.barrier(Stage::Compute, Stage::ALL_GRAPHICS);
+    /// command_buffer.barrier(Stage::COMPUTE_SHADER, Stage::ALL_GRAPHICS);
     /// command_buffer.dispatch(...); // C
     /// command_buffer.draw(...);     // D
     /// // D is stalled until B is complete, A, B, and C can finish in any order

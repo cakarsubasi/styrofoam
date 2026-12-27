@@ -75,3 +75,6 @@ rename_fields = "CamelCase"
 
 [fn]
 rename_args = "CamelCase"
+
+[macro_expansion]
+bitflags = true

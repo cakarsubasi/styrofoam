@@ -916,12 +916,12 @@ impl SwapchainCommandRHI for CommandBuffer {
                 self.signal.push(SemaphoreInfo {
                     semaphore: data.submit_signal_present_wait.get(),
                     value: 0,
-                    stage: Stage::BottomOfPipe,
+                    stage: Stage::BOTTOM_OF_PIPE,
                 });
                 self.wait.push(SemaphoreInfo {
                     semaphore: data.submit_wait.get(),
                     value: 0,
-                    stage: Stage::ColorAttachmentOutput,
+                    stage: Stage::COLOR_ATTACHMENT_OUTPUT,
                 });
             }
         }

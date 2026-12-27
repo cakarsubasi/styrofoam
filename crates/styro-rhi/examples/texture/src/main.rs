@@ -91,7 +91,7 @@ fn upload_texture_blocking(
     let upload_semaphore = device.create_semaphore(0);
     let mut command_buffer = queue.begin_recording(0);
     command_buffer.copy_to_image(staging, texture.full_region());
-    command_buffer.signal_after(rhi::Stage::Transfer, &upload_semaphore, 1);
+    command_buffer.signal_after(rhi::Stage::TRANSFER, &upload_semaphore, 1);
     unsafe { queue.submit(&[command_buffer]).unwrap() };
 
     // Wait for the submission, after which the staging buffer is no longer in use
@@ -395,7 +395,7 @@ impl ApplicationHandler for App {
                     );
                     command_buffer.end_rendering();
 
-                    command_buffer.signal_after(rhi::Stage::BottomOfPipe, semaphore, *frame_index);
+                    command_buffer.signal_after(rhi::Stage::BOTTOM_OF_PIPE, semaphore, *frame_index);
 
                     unsafe { queue.submit(&[command_buffer]).unwrap() };
                     handles.window.pre_present_notify();
