@@ -30,11 +30,9 @@ enum App {
 impl ApplicationHandler for App {
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
         if matches!(self, App::Uninitialized) {
-            let window = event_loop
-                .create_window(
-                    WindowAttributes::default().with_inner_size(Size::Physical(PhysicalSize { width: 800, height: 600 })),
-                )
-                .expect("Unable to create window");
+            let window_size = Size::Physical(PhysicalSize { width: 800, height: 600 });
+            let attributes = WindowAttributes::default().with_inner_size(window_size);
+            let window = event_loop.create_window(attributes).expect("Unable to create window");
             let display = event_loop.display_handle().expect("No display handle").as_raw();
             let window_handle = window.window_handle().expect("No window handle").as_raw();
 
