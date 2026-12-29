@@ -1,13 +1,15 @@
 pub mod reflect;
 
 use std::{
+    collections::HashMap,
     env,
     ffi::{OsStr, OsString},
     fs::File,
     hash::{DefaultHasher, Hash, Hasher},
     io::Read,
-    path::Path,
+    path::{Path, PathBuf},
     process::Command,
+    sync::{Arc, RwLock},
 };
 
 use self::reflect::SR;
@@ -105,7 +107,7 @@ impl Config {
 
 #[derive(Debug)]
 pub enum ShaderCreationError {
-    IoError,
+    IoError(std::io::Error),
     SlangcError(Vec<String>),
 }
 
@@ -151,14 +153,17 @@ impl Slangc {
             _ => {
                 let mut name = shader_path
                     .file_stem()
-                    .ok_or(ShaderCreationError::IoError)?
+                    .ok_or(ShaderCreationError::IoError(std::io::Error::new(
+                        std::io::ErrorKind::InvalidInput,
+                        "No output name was provided, but the shader path does not have a file stem.",
+                    )))?
                     .to_os_string();
                 name.push(".spv");
                 name
             }
         };
 
-        std::fs::create_dir_all(output_path).map_err(|_| ShaderCreationError::IoError)?;
+        std::fs::create_dir_all(output_path).map_err(|err| ShaderCreationError::IoError(err))?;
 
         let output = self
             .config
@@ -166,7 +171,7 @@ impl Slangc {
             .arg("-o")
             .arg(output_path.join(output_name))
             .output()
-            .map_err(|_| ShaderCreationError::IoError)?;
+            .map_err(|err| ShaderCreationError::IoError(err))?;
 
         if !output.status.success() {
             let errors = String::from_utf8_lossy(&output.stderr);
@@ -231,6 +236,41 @@ impl Slangc {
             spirv: SpirvModule { text: shader_text },
             reflection,
         })
+    }
+}
+
+pub struct ShaderLib {
+    compiler: Slangc,
+    root: PathBuf,
+    cache: RwLock<HashMap<String, Arc<SpirvModule>>>,
+}
+
+impl ShaderLib {
+    /// Root example: "../../res/shaders"
+    pub fn new(root: PathBuf) -> Self {
+        Self {
+            compiler: Slangc::new(),
+            root: root,
+            cache: RwLock::new(HashMap::new()),
+        }
+    }
+
+    /// name example: "2d/egui", "texture"
+    pub fn shader<'a>(&'a self, name: &str) -> Result<Arc<SpirvModule>, ShaderCreationError> {
+        let cache = self.cache.read().unwrap();
+        if let Some(module) = cache.get(name) {
+            Ok(Arc::clone(module))
+        } else {
+            let mut path = self.root.as_path().join(name);
+            path.add_extension("slang");
+            let compiled = self.compiler.compile(&path);
+            compiled.and_then(|module| {
+                let module = Arc::new(module.spirv);
+                let mut cache = self.cache.write().unwrap();
+                cache.insert(name.into(), Arc::clone(&module));
+                Ok(module)
+            })
+        }
     }
 }
 

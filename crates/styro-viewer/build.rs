@@ -67,9 +67,9 @@ fn compile_all(slangc: &Slangc, shaders: &[PathBuf], out_dir: &Path, variant: &s
                     println!("cargo:warning={line}");
                 }
             }
-            Err(ShaderCreationError::IoError) => {
+            Err(ShaderCreationError::IoError(inner)) => {
                 println!(
-                    "cargo:warning=failed to compile {} ({variant}): I/O error",
+                    "cargo:warning=failed to compile {} ({inner}): I/O error",
                     shader.display()
                 );
             }
