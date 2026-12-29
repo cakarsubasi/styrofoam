@@ -4,6 +4,8 @@ use std::{
     ptr::NonNull,
 };
 
+pub mod iterators;
+
 /// # Safety:
 /// - `aligned_alloc` must be a correctly implemented `aligned_alloc` function
 /// - `free` must be a correctly implemented `free` function belonging to the same allocator
