@@ -261,6 +261,8 @@ impl ShaderLib {
         if let Some(module) = cache.get(name) {
             Ok(Arc::clone(module))
         } else {
+            // Must drop to prevent deadlock
+            drop(cache);
             let mut path = self.root.as_path().join(name);
             path.add_extension("slang");
             let compiled = self.compiler.compile(&path);
