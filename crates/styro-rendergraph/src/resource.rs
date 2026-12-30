@@ -56,6 +56,8 @@ pub trait LogicalResourceDescriptor {
 
     /// Convert this description into the type-erased form stored in the graph
     fn into_kind(self) -> ResourceKind;
+
+    fn from_kind(kind: ResourceKind) -> Self;
 }
 
 #[repr(transparent)]
@@ -163,12 +165,26 @@ impl LogicalResourceDescriptor for BufferDesc {
     fn into_kind(self) -> ResourceKind {
         ResourceKind::Buffer(self)
     }
+
+    fn from_kind(kind: ResourceKind) -> Self {
+        if let ResourceKind::Buffer(desc) = kind {
+            desc
+        } else {
+            panic!()
+        }
+    }
 }
 
 pub struct Res<T> {
     pub(crate) id: usize,
     _marker: PhantomData<T>,
 }
+impl<T> PartialEq for Res<T> {
+    fn eq(&self, other: &Self) -> bool {
+        self.id == other.id
+    }
+}
+
 impl<T> Copy for Res<T> {}
 impl<T> Clone for Res<T> {
     fn clone(&self) -> Self {
@@ -191,11 +207,13 @@ pub enum AccessType {
     Write,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Stage {
     Host,
     Transfer,
-    RenderPass,
+    Shader,
+    VertexInput,
+    ColorAttachment,
 }
 
 pub trait ResourceUsage {
@@ -285,9 +303,9 @@ impl ResourceUsage for BufferUsage {
             BufferUsageType::HostWrite => Stage::Host,
             BufferUsageType::TransferRead => Stage::Transfer,
             BufferUsageType::TransferWrite => Stage::Transfer,
-            BufferUsageType::ShaderRead => Stage::RenderPass,
-            BufferUsageType::ShaderWrite => Stage::RenderPass,
-            BufferUsageType::IndexRead => Stage::RenderPass,
+            BufferUsageType::ShaderRead => Stage::Shader,
+            BufferUsageType::ShaderWrite => Stage::Shader,
+            BufferUsageType::IndexRead => Stage::VertexInput,
         }
     }
 }
@@ -327,6 +345,14 @@ impl LogicalResourceDescriptor for ImageDesc {
 
     fn into_kind(self) -> ResourceKind {
         ResourceKind::Image(self)
+    }
+
+    fn from_kind(kind: ResourceKind) -> Self {
+        if let ResourceKind::Image(desc) = kind {
+            desc
+        } else {
+            panic!()
+        }
     }
 }
 
@@ -392,9 +418,9 @@ impl ResourceUsage for ImageUsage {
         match self.usage {
             ImageUsageType::TransferRead => Stage::Transfer,
             ImageUsageType::TransferWrite => Stage::Transfer,
-            ImageUsageType::ColorAttachmentWrite => Stage::RenderPass,
-            ImageUsageType::ShaderRead => Stage::RenderPass,
-            ImageUsageType::ShaderWrite => Stage::RenderPass,
+            ImageUsageType::ColorAttachmentWrite => Stage::ColorAttachment,
+            ImageUsageType::ShaderRead => Stage::Shader,
+            ImageUsageType::ShaderWrite => Stage::Shader,
         }
     }
 }

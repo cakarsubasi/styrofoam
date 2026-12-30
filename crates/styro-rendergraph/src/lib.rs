@@ -3,15 +3,18 @@ use bytemuck::NoUninit;
 use raw_window_handle::{RawDisplayHandle, RawWindowHandle};
 use std::{marker::PhantomData, range::Range};
 use styro_rhi::{
-    self as rhi, SwapchainDeviceRHI, SwapchainRHI, traits::*, window::SwapchainCommandRHI,
+    self as rhi, SwapchainDeviceRHI, SwapchainRHI, ash::vk::ClearValue, traits::*,
+    window::SwapchainCommandRHI,
 };
 
 use crate::{
+    Load::Inherit,
     caches::{Caches, ImageResource, PhysicalResource},
     resource::{
         BufferHandle, ImageHandle, LogicalResource, LogicalResourceDescriptor, Persistent, Res,
         ResourceKind, ResourceUsage, Sampler,
     },
+    schedule::{Access, BarrierInfo, PassOrder, schedule},
 };
 
 mod caches;
@@ -20,6 +23,7 @@ pub mod free_list;
 pub mod gpu_bump;
 pub mod pass;
 pub mod resource;
+mod schedule;
 
 pub struct RenderGraph {
     device: rhi::Device,
@@ -30,25 +34,15 @@ pub struct RenderGraph {
     semaphore: rhi::Semaphore,
 }
 
+type AccessSpan = Range<usize>;
+
 type LogicalId = usize;
 type PhysicalId = usize;
 type PersistentId = usize;
 type PassId = usize;
 
-enum Producer {
-    // Node is produced by the current pass at `pass_index`
-    Pass { pass_index: PassId },
-    // Node is produced in an earlier frame or "before" the first pass
-    External,
-}
-
 struct ResourceNode {
     kind: ResourceKind,
-    /// Pass that produced this resource
-    producer: Producer,
-    /// Passes that consume this resource
-    // TODO: small vec, custom allocator, or range argument
-    consumers: Vec<PassId>,
     /// persistent resource id
     ///
     /// Used to persist data between frames
@@ -60,92 +54,35 @@ struct ResourceNode {
 }
 
 struct Pass<'graph, 'frame> {
-    label: Option<String>,
+    _label: Option<String>,
     // actual pass to be recorded
     pass: Box<dyn FnOnce(PassContext<'graph, '_>) + 'frame>,
-    // indexes into the resources vec
-    outputs: Range<usize>,
-    // number of non-external inputs
-    input_num: usize,
-    // Topological ordering in the frame
-    pass_index: usize,
+    // every resource access for this pass
+    accesses: AccessSpan, // <Access> frame->accesses
+    sort_key: Option<PassOrder>,
+    barrier: Option<BarrierInfo>,
 }
 
 impl<'graph, 'frame> Pass<'graph, 'frame> {
     fn new(
-        label: Option<String>,
+        _label: Option<String>,
         pass: impl FnOnce(PassContext<'graph, '_>) + 'frame,
-        outputs: Range<usize>,
-        input_num: usize,
+        accesses: AccessSpan,
     ) -> Self {
         Self {
-            label,
+            _label,
             pass: Box::new(pass),
-            outputs,
-            input_num,
-            pass_index: 0,
+            accesses,
+            sort_key: None,
+            barrier: None,
         }
     }
-}
-
-fn topological_sort(passes: &mut [Pass<'_, '_>], resources: &mut [ResourceNode]) -> Vec<usize> {
-    // Determine passes with no or only external dependencies
-    let mut input_passes = vec![];
-    for (idx, pass) in passes.iter().enumerate().rev() {
-        if pass.input_num == 0 {
-            input_passes.push(idx);
-        }
-    }
-
-    // Perform topological sort through a priority queue
-    // TODO: does this ensure every node is included in the end?
-    // TODO: also, passes might be included multiple times potentially
-    let mut sorted = vec![];
-    let mut sort_index = 0;
-    let mut prio_queue = input_passes;
-    while let Some(pass_id) = prio_queue.pop() {
-        // We remove the node from the graph and add its ordering
-        sorted.push(pass_id);
-        passes[pass_id].pass_index = sort_index;
-        sort_index += 1;
-
-        // Then decrement the input dependencies of every output node
-        let outputs = resources[passes[pass_id].outputs]
-            .iter()
-            .map(|res| res.consumers.iter())
-            .flatten();
-        for &pass_id in outputs {
-            passes[pass_id].input_num = passes[pass_id]
-                .input_num
-                .checked_sub(1)
-                .expect("There is a cycle in the render graph");
-        }
-
-        // The passes with 0 input dependencies become the new starting nodes
-        let mut next_outputs: Vec<_> = resources[passes[pass_id].outputs]
-            .iter()
-            .flat_map(|res| res.consumers.iter())
-            .map(|e| *e)
-            .filter(|&pass_id| passes[pass_id].input_num == 0)
-            .collect();
-        next_outputs.sort_unstable_by(|a, b| b.cmp(a));
-        next_outputs.dedup();
-
-        prio_queue.extend(next_outputs);
-    }
-    // All passes must be included in our sort order and we must not repeat passes
-    // TODO: add better diagnostics
-    assert_eq!(sorted.len(), passes.len(), "cycle detected.");
-
-    // Then we can use the built in stable sort to get the topological order
-    passes.sort_by(|a, b| a.pass_index.cmp(&b.pass_index));
-    // The sorted array now contains a mapping from the current pass indices to the original indices
-    sorted
 }
 
 pub struct Frame<'graph, 'frame> {
     graph: &'graph mut RenderGraph,
     passes: Vec<Pass<'graph, 'frame>>,
+    accesses: Vec<Access>,
     resources: Vec<ResourceNode>, // Res(id) -> ResourceNode
     persistent: AHashMap<PersistentId, LogicalId>,
 }
@@ -153,8 +90,7 @@ pub struct Frame<'graph, 'frame> {
 pub struct PassBuilder<'graph, 'frame, 'pass> {
     label: Option<&'pass str>,
     frame: &'pass mut Frame<'graph, 'frame>,
-    input_refs: usize,
-    outputs: Range<usize>,
+    accesses: AccessSpan, // <Access> frame->accesses,
 }
 
 pub struct PassContext<'graph, 'pass> {
@@ -166,20 +102,13 @@ pub struct PassContext<'graph, 'pass> {
 }
 
 impl<'graph, 'frame, 'pass> PassBuilder<'graph, 'frame, 'pass> {
-    fn pass_id(&self) -> PassId {
-        // This one relies on PassBuilder mutably borrowing Frame, so no new pass builders are
-        // active I think
-        self.frame.passes.len()
-    }
-
-    pub fn input_ref<T: LogicalResource>(&mut self, id: Res<T>, _usage: impl ResourceUsage) {
-        let pass_id = self.pass_id();
-        let node = &mut self.frame.resources[id.id];
-        // TODO: must remove this else we don't have access to usage order of persistent resources
-        if node.persist.is_none() {
-            self.input_refs += 1;
-            self.frame.resources[id.id].consumers.push(pass_id);
-        }
+    pub fn input_ref<T: LogicalResource>(&mut self, id: Res<T>, usage: impl ResourceUsage) {
+        self.frame.accesses.push(Access {
+            resource: id.id,
+            access: usage.access_type(),
+            stage: usage.stage(),
+        });
+        self.accesses.end += 1;
     }
 
     pub fn output_ref<D: LogicalResourceDescriptor>(
@@ -187,22 +116,22 @@ impl<'graph, 'frame, 'pass> PassBuilder<'graph, 'frame, 'pass> {
         desc: D,
         usage: impl ResourceUsage,
     ) -> Res<D::Resource> {
-        let pass_id = self.pass_id();
         let resource_id = self.frame.resources.len();
         let persistent_id = usage.persist_id();
         self.frame.resources.push(ResourceNode {
             kind: desc.into_kind(),
-            producer: Producer::Pass {
-                pass_index: pass_id,
-            },
             physical: None,
             persist: persistent_id,
-            consumers: vec![],
         });
         if let Some(persistent_id) = persistent_id {
             self.frame.persistent.insert(persistent_id, resource_id);
         }
-        self.outputs.end += 1;
+        self.frame.accesses.push(Access {
+            resource: resource_id,
+            access: usage.access_type(),
+            stage: usage.stage(),
+        });
+        self.accesses.end += 1;
         unsafe { Res::from_idx(resource_id) }
     }
 
@@ -212,8 +141,7 @@ impl<'graph, 'frame, 'pass> PassBuilder<'graph, 'frame, 'pass> {
         self.frame.passes.push(Pass::new(
             self.label.map(|str| String::from(str)),
             pass,
-            self.outputs,
-            self.input_refs,
+            self.accesses,
         ));
     }
 }
@@ -223,15 +151,14 @@ impl<'graph, 'frame> Frame<'graph, 'frame> {
         &'pass mut self,
         _name: &'pass str,
     ) -> PassBuilder<'graph, 'frame, 'pass> {
-        let outputs = Range {
-            start: self.resources.len(),
-            end: self.resources.len(),
-        };
+        let span_start = self.accesses.len();
         PassBuilder {
             label: Some(_name),
             frame: self,
-            input_refs: 0,
-            outputs,
+            accesses: AccessSpan {
+                start: span_start,
+                end: span_start,
+            },
         }
     }
 
@@ -248,10 +175,11 @@ impl<'graph, 'frame> Frame<'graph, 'frame> {
     // I might also switch to a free list rather than monotonic counter for persistent
     // data.
     pub fn get(&mut self, persistent: &Persistent<ImageHandle>) -> Res<ImageHandle> {
-        // hmmm...
+        // created this frame, or already imported into it
         if let Some(logical_id) = self.persistent.get(&(persistent.id.get() as usize)) {
             return unsafe { Res::from_idx(*logical_id) };
         }
+        // created in an earlier frame
         if let Some(physical_id) = self
             .graph
             .caches
@@ -261,14 +189,15 @@ impl<'graph, 'frame> Frame<'graph, 'frame> {
             let resource_id = self.resources.len();
             self.resources.push(ResourceNode {
                 kind: ResourceKind::External,
-                producer: Producer::External,
                 physical: Some(*physical_id),
                 persist: Some(persistent.id.get() as usize),
-                consumers: vec![],
             });
+            // Every use must share one logical id, or dependencies between uses are lost
+            self.persistent
+                .insert(persistent.id.get() as usize, resource_id);
             unsafe { Res::from_idx(resource_id) }
         } else {
-            todo!()
+            unreachable!()
         }
     }
 
@@ -277,7 +206,7 @@ impl<'graph, 'frame> Frame<'graph, 'frame> {
         unsafe { Res::from_idx(0) }
     }
 
-    pub fn delete<T: LogicalResource>(&mut self, _resource: Res<T>) {
+    pub fn delete<T: LogicalResource>(&mut self, _res: Persistent<T>) {
         // Do nothing for now
         //todo!()
     }
@@ -296,9 +225,7 @@ impl<'graph, 'frame> Frame<'graph, 'frame> {
         let frame_in_flight_idx = (frame_idx % FRAMES_IN_FLIGHT as u64) as usize;
 
         let swapchain_image = self.get_swapchain_image_physical_resource();
-        let mut passes = self.passes;
-        // Compile frame
-        let _ = topological_sort(&mut passes, &mut self.resources);
+        schedule(&mut self.passes, &self.accesses);
 
         // block on completion of frame (n - FRAMES_IN_FLIGHT)
 
@@ -334,7 +261,16 @@ impl<'graph, 'frame> Frame<'graph, 'frame> {
             .graphics_queue
             .begin_recording(frame_in_flight_idx as u32);
         command_buffer.begin_presenting(swapchain_image);
-        for (_idx, pass) in passes.into_iter().enumerate() {
+        // Persistent resources may still be in use by earlier frames
+        command_buffer.barrier(
+            rhi::Stage::ALL_COMMANDS,
+            rhi::Stage::ALL_COMMANDS,
+            rhi::Hazard::None,
+        );
+        for pass in self.passes {
+            if let Some(barrier) = pass.barrier {
+                command_buffer.barrier(barrier.before, barrier.after, rhi::Hazard::None);
+            }
             (pass.pass)(PassContext {
                 frame_in_flight_index: frame_in_flight_idx,
                 command_buffer: &mut command_buffer,
@@ -342,14 +278,8 @@ impl<'graph, 'frame> Frame<'graph, 'frame> {
                 resources: &self.resources,
                 _pass: PhantomData,
             });
-            // crude but correct after topological sort
-            command_buffer.barrier(
-                rhi::Stage::AllCommands,
-                rhi::Stage::AllCommands,
-                rhi::Hazard::None,
-            );
         }
-        command_buffer.signal_after(rhi::Stage::AllCommands, &self.graph.semaphore, frame_idx);
+        command_buffer.signal_after(rhi::Stage::ALL_COMMANDS, &self.graph.semaphore, frame_idx);
         unsafe {
             self.graph.graphics_queue.submit(&[command_buffer]).unwrap();
         }
@@ -428,8 +358,6 @@ impl<'graph, 'frame> RenderGraph {
         let transient_cache = &mut self.caches.transient_caches[frame_in_flight_index];
         let mut swapchain_node = ResourceNode {
             kind: ResourceKind::SwapchainImage,
-            producer: Producer::External,
-            consumers: vec![],
             persist: None,
             physical: None,
         };
@@ -442,6 +370,7 @@ impl<'graph, 'frame> RenderGraph {
         Frame {
             graph: self,
             passes: vec![],
+            accesses: vec![],
             resources: vec![swapchain_node],
             persistent: AHashMap::new(),
         }
@@ -550,6 +479,7 @@ impl RenderPass<'_, '_, '_> {
 
 pub enum Load {
     Load,
+    Inherit(ClearValue),
     Clear(f32, f32, f32, f32),
     DontCare,
 }
@@ -567,6 +497,7 @@ impl Attachment {
         let load_op = match self.load {
             Load::Load => rhi::LoadOp::Load,
             Load::Clear(_, _, _, _) => rhi::LoadOp::Clear,
+            Inherit(_) => todo!(),
             Load::DontCare => rhi::LoadOp::DontCare,
         };
         let store_op = if self.store {
