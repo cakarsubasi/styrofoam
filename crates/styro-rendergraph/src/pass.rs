@@ -57,12 +57,12 @@ impl<Push: bytemuck::NoUninit> GraphicsPipeline<Push> {
     }
 }
 
-pub struct ComputePass<Push> {
+pub struct ComputePipeline<Push> {
     pipeline: Arc<rhi::Pipeline>,
     _marker: PhantomData<fn() -> Push>,
 }
 
-impl<Push: bytemuck::NoUninit> ComputePass<Push> {
+impl<Push: bytemuck::NoUninit> ComputePipeline<Push> {
     pub fn new(device: &mut rhi::Device, ir: &rhi::ShaderIR) -> Self {
         let pipeline = unsafe { device.create_compute_pipeline(ir) };
         Self {
