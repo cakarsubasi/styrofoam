@@ -10,6 +10,7 @@ pub struct GpuPtr {
 }
 
 impl GpuPtr {
+    /// Retrieve an invalid `GpuPtr`
     pub fn null() -> Self {
         Self {
             handle: 0,
@@ -18,6 +19,7 @@ impl GpuPtr {
         }
     }
 
+    /// Returns `true` if the `GpuPtr` is invalid.
     pub fn is_null(&self) -> bool {
         self.handle == 0
     }

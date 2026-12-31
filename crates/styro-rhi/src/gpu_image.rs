@@ -24,6 +24,7 @@ impl GpuImage {
         }
     }
 
+    /// Returns `true` if this image handle is invalid
     pub fn is_null(&self) -> bool {
         self.handle == 0
     }
