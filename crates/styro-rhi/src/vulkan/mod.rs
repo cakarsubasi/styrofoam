@@ -8,12 +8,8 @@ mod debug;
 mod descriptor_indexing;
 /// The device handle and constructors for handles obtained from the device
 pub mod device;
-/// Buffer handles
-pub mod gpu_ptr;
 /// Internal buffer and image handles and the table that owns them
 mod gpu_resources;
-/// Image handles and image regions
-pub mod image;
 /// The instance handle and constructors for handles obtained from the instance
 pub(crate) mod instance;
 /// Queues and their command pools

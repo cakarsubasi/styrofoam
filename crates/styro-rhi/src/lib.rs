@@ -2,6 +2,10 @@
 pub mod debug;
 /// format is so bloated, it gets its own module
 mod format;
+/// Buffer handles
+pub mod gpu_ptr;
+/// Image handles and image regions
+pub mod image;
 /// Querying physical devices and device creation
 pub mod instance;
 /// Descriptor heap helpers
@@ -13,11 +17,11 @@ pub mod window;
 
 use std::ffi::CStr;
 
+pub use gpu_ptr::GpuPtr;
+pub use image::{ALL_LAYERS, ALL_MIPS, GpuImage, ImageCopyRegion};
 pub use vulkan::command::{CommandBuffer, Pipeline};
 pub use vulkan::conversions::InvalidSampleCount;
 pub use vulkan::device::Device;
-pub use vulkan::gpu_ptr::GpuPtr;
-pub use vulkan::image::{ALL_LAYERS, ALL_MIPS, GpuImage, ImageCopyRegion};
 pub use vulkan::queue::Queue;
 pub use vulkan::semaphore::Semaphore;
 pub use vulkan::swapchain::Swapchain;

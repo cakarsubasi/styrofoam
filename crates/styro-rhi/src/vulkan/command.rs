@@ -4,7 +4,6 @@ use std::sync::Arc;
 use std::sync::RwLock;
 
 use super::device::DeviceHandles;
-use super::gpu_ptr::GpuPtr;
 use super::gpu_resources::GpuResources;
 use super::gpu_resources::ImageData;
 use super::semaphore::Semaphore;
