@@ -215,11 +215,11 @@ impl DeviceRHI for Device {
     type Queue = Queue;
     type GpuPtr = GpuPtr;
 
-    fn create_buffer(&mut self, details: &BufferInfo) -> Self::GpuPtr {
+    fn create_buffer(&self, details: &BufferInfo) -> Self::GpuPtr {
         self.heap.write().unwrap().create_buffer(details)
     }
 
-    fn create_image(&mut self, details: &ImageInfo) -> GpuImage {
+    fn create_image(&self, details: &ImageInfo) -> GpuImage {
         self.heap.write().unwrap().create_image(details)
     }
 
@@ -245,7 +245,7 @@ impl DeviceRHI for Device {
         }
     }
 
-    unsafe fn destroy_buffer(&mut self, ptr: Self::GpuPtr) {
+    unsafe fn destroy_buffer(&self, ptr: Self::GpuPtr) {
         if ptr.is_null() {
             return;
         }
@@ -253,7 +253,7 @@ impl DeviceRHI for Device {
         self.heap.write().unwrap().free_buffer(ptr);
     }
 
-    unsafe fn destroy_image(&mut self, image: GpuImage) {
+    unsafe fn destroy_image(&self, image: GpuImage) {
         if image.is_null() {
             return;
         }
@@ -262,11 +262,14 @@ impl DeviceRHI for Device {
     }
 
     fn create_queue(
-        &mut self,
+        &self,
         ty: QueueType,
         command_pools: u32,
         command_buffers_per_pool: u32,
     ) -> Self::Queue {
+        // TODO: multiple queue types
+        // TODO: calling create_queue multiple times is unsound atm
+        // since any subsequent use of queue functions must be externally synchronized
         match ty {
             QueueType::Graphics => Queue::new(
                 &self.handles,
@@ -280,7 +283,7 @@ impl DeviceRHI for Device {
         }
     }
 
-    fn create_semaphore(&mut self, initial_value: u64) -> Self::Semaphore {
+    fn create_semaphore(&self, initial_value: u64) -> Self::Semaphore {
         unsafe {
             let mut semaphore_info = vk::SemaphoreTypeCreateInfo::default()
                 .semaphore_type(vk::SemaphoreType::TIMELINE)
@@ -288,6 +291,7 @@ impl DeviceRHI for Device {
 
             let create_info = vk::SemaphoreCreateInfo::default().push(&mut semaphore_info);
 
+            // vkCreateSemaphore does not need to be externally synchronized
             let semaphore = self.device().create_semaphore(&create_info, None).unwrap();
 
             Self::Semaphore {
@@ -314,7 +318,7 @@ impl DeviceRHI for Device {
         }
     }
 
-    unsafe fn create_compute_pipeline(&mut self, compute_ir: &ShaderIR) -> Self::Pipeline {
+    unsafe fn create_compute_pipeline(&self, compute_ir: &ShaderIR) -> Self::Pipeline {
         let mut compute_shader =
             vk::ShaderModuleCreateInfo::default().code(bytemuck::cast_slice(compute_ir.bytes));
 
@@ -330,6 +334,8 @@ impl DeviceRHI for Device {
             .layout(self.get_pipeline_layout())];
 
         unsafe {
+            // vkCreateComputePipelines does not have to be externally synchronized
+            // if the pipeline cache is internally synchronized
             let pipelines = self
                 .device()
                 .create_compute_pipelines(self.handles.pipeline_cache, &create_infos, None)
@@ -344,7 +350,7 @@ impl DeviceRHI for Device {
     }
 
     unsafe fn create_graphics_pipeline(
-        &mut self,
+        &self,
         vertex_ir: &ShaderIR,
         fragment_ir: &ShaderIR,
         description: &RasterInfo,
@@ -479,6 +485,8 @@ impl DeviceRHI for Device {
             .push(&mut graphics_pipeline_flags);
 
         unsafe {
+            // vkCreateGraphicsPipelines does not need to be externally synchronized
+            // if the pipeline cache is internally synchronized
             let pipelines = self
                 .device()
                 .create_graphics_pipelines(
@@ -500,7 +508,7 @@ impl DeviceRHI for Device {
     }
 
     unsafe fn create_meshlet_pipeline(
-        &mut self,
+        &self,
         task_ir: Option<&ShaderIR>,
         meshlet_ir: &ShaderIR,
         fragment_ir: &ShaderIR,
@@ -642,6 +650,8 @@ impl DeviceRHI for Device {
             .push(&mut rendering_create_info)
             .push(&mut graphics_pipeline_flags);
         unsafe {
+            // vkCreateGraphicsPipelines does not need to be externally synchronized if
+            // pipeline cache is internally synchronized
             let pipelines = self
                 .device()
                 .create_graphics_pipelines(
@@ -682,9 +692,12 @@ impl DeviceRHI for Device {
         descriptor
     }
 
-    fn write_sampled_image_descriptor(&mut self, index: u32, image: GpuImage) {
+    fn write_sampled_image_descriptor(&self, index: u32, image: GpuImage) {
         let device = self.device();
-        let heap = self.heap.read().unwrap();
+        // vkUpdateDescriptorSets must be externally synchronized if writes or
+        // copies are directed at the same destination set. We use the write
+        // lock on the heap to ensure this
+        let heap = self.heap.write().unwrap();
         if let Some(ref descriptors) = self.handles.descriptor_indexing {
             assert!(
                 index <= descriptors.size(),
@@ -713,9 +726,12 @@ impl DeviceRHI for Device {
         }
     }
 
-    fn write_sampler_descriptor(&mut self, index: u32, sampler: &SamplerInfo) {
+    fn write_sampler_descriptor(&self, index: u32, sampler: &SamplerInfo) {
         let device = self.device();
-        let heap = self.heap.read().unwrap();
+        // vkUpdateDescriptorSets must be externally synchronized if writes or
+        // copies are directed at the same destination set. We use the write
+        // lock on the heap to ensure this
+        let heap = self.heap.write().unwrap();
         if let Some(ref descriptors) = self.handles.descriptor_indexing {
             assert!(
                 index <= descriptors.size(),
@@ -738,9 +754,12 @@ impl DeviceRHI for Device {
         }
     }
 
-    fn write_storage_image_descriptor(&mut self, index: u32, image: GpuImage) {
+    fn write_storage_image_descriptor(&self, index: u32, image: GpuImage) {
         let device = self.device();
-        let heap = self.heap.read().unwrap();
+        // vkUpdateDescriptorSets must be externally synchronized if writes or
+        // copies are directed at the same destination set. We use the write
+        // lock on the heap to ensure this
+        let heap = self.heap.write().unwrap();
         if let Some(ref descriptors) = self.handles.descriptor_indexing {
             assert!(
                 index <= descriptors.size(),

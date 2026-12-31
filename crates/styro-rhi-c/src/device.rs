@@ -11,7 +11,7 @@ use crate::*;
 /// [DeviceRHI::create_buffer](styro_rhi::DeviceRHI::create_buffer)
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn styCreateBuffer(
-    device: *mut StyDevice,
+    device: *const StyDevice,
     p_create_info: *const BufferInfo,
     p_buffer: *mut GpuPtr,
 ) {
@@ -20,14 +20,14 @@ pub unsafe extern "C" fn styCreateBuffer(
 
 /// [DeviceRHI::destroy_buffer](styro_rhi::DeviceRHI::destroy_buffer)
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn styDestroyBuffer(device: *mut StyDevice, buffer: GpuPtr) {
+pub unsafe extern "C" fn styDestroyBuffer(device: *const StyDevice, buffer: GpuPtr) {
     unsafe { (*device).0.destroy_buffer(buffer) }
 }
 
 /// [DeviceRHI::create_image](styro_rhi::DeviceRHI::create_image)
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn styCreateImage(
-    device: *mut StyDevice,
+    device: *const StyDevice,
     p_create_info: *const ImageInfo,
     p_image: *mut GpuImage,
 ) {
@@ -36,7 +36,7 @@ pub unsafe extern "C" fn styCreateImage(
 
 /// [DeviceRHI::destroy_image](styro_rhi::DeviceRHI::destroy_image)
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn styDestroyImage(device: *mut StyDevice, image: GpuImage) {
+pub unsafe extern "C" fn styDestroyImage(device: *const StyDevice, image: GpuImage) {
     unsafe { (*device).0.destroy_image(image) }
 }
 
@@ -104,7 +104,7 @@ pub unsafe extern "C" fn styGetSamplerDescriptor(
 /// [DeviceRHI::write_sampled_image_descriptor](styro_rhi::DeviceRHI::write_sampled_image_descriptor)
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn styWriteSampledImageDescriptor(
-    device: *mut StyDevice,
+    device: *const StyDevice,
     index: u32,
     image: GpuImage,
 ) {
@@ -114,7 +114,7 @@ pub unsafe extern "C" fn styWriteSampledImageDescriptor(
 /// [DeviceRHI::write_storage_image_descriptor](styro_rhi::DeviceRHI::write_storage_image_descriptor)
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn styWriteStorageImageDescriptor(
-    device: *mut StyDevice,
+    device: *const StyDevice,
     index: u32,
     image: GpuImage,
 ) {
@@ -124,7 +124,7 @@ pub unsafe extern "C" fn styWriteStorageImageDescriptor(
 /// [DeviceRHI::write_sampler_descriptor](styro_rhi::DeviceRHI::write_sampler_descriptor)
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn styWriteSamplerDescriptor(
-    device: *mut StyDevice,
+    device: *const StyDevice,
     index: u32,
     p_sampler_info: *const StySamplerInfo,
 ) {
@@ -155,7 +155,7 @@ pub unsafe extern "C" fn styCreateQueue(
 /// [DeviceRHI::create_semaphore](styro_rhi::DeviceRHI::create_semaphore)
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn styCreateSemaphore(
-    device: *mut StyDevice,
+    device: *const StyDevice,
     initial_value: u64,
     p_semaphore: *mut StySemaphore,
 ) {
@@ -167,7 +167,7 @@ pub unsafe extern "C" fn styCreateSemaphore(
 
 /// [Semaphore](styro_rhi::Semaphore)
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn styDestroySemaphore(device: *mut StyDevice, semaphore: StySemaphore) {
+pub unsafe extern "C" fn styDestroySemaphore(device: *const StyDevice, semaphore: StySemaphore) {
     unsafe { drop(semaphore.into_rhi(&(*device).0)) }
 }
 
@@ -214,7 +214,7 @@ pub unsafe extern "C" fn styGetSemaphoreCounterValue(
 /// [DeviceRHI::create_compute_pipeline](styro_rhi::DeviceRHI::create_compute_pipeline)
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn styCreateComputePipeline(
-    device: *mut StyDevice,
+    device: *const StyDevice,
     p_compute_ir: *const StyShaderIR,
     p_pipeline: *mut StyPipeline,
 ) {
@@ -228,7 +228,7 @@ pub unsafe extern "C" fn styCreateComputePipeline(
 /// [DeviceRHI::create_graphics_pipeline](styro_rhi::DeviceRHI::create_graphics_pipeline)
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn styCreateGraphicsPipeline(
-    device: *mut StyDevice,
+    device: *const StyDevice,
     p_vertex_ir: *const StyShaderIR,
     p_fragment_ir: *const StyShaderIR,
     p_raster_info: *const StyRasterInfo,
@@ -248,7 +248,7 @@ pub unsafe extern "C" fn styCreateGraphicsPipeline(
 /// [DeviceRHI::create_meshlet_pipeline](styro_rhi::DeviceRHI::create_meshlet_pipeline)
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn styCreateMeshletPipeline(
-    device: *mut StyDevice,
+    device: *const StyDevice,
     p_task_ir: *const StyShaderIR,
     p_meshlet_ir: *const StyShaderIR,
     p_fragment_ir: *const StyShaderIR,
@@ -272,7 +272,7 @@ pub unsafe extern "C" fn styCreateMeshletPipeline(
 
 /// [Pipeline](styro_rhi::Pipeline)
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn styDestroyPipeline(device: *mut StyDevice, pipeline: StyPipeline) {
+pub unsafe extern "C" fn styDestroyPipeline(device: *const StyDevice, pipeline: StyPipeline) {
     // The bind point does not affect destruction
     let bind_point = StyPipelineBindPoint::Graphics;
     unsafe { drop(pipeline.into_rhi(&(*device).0, bind_point)) }

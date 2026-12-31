@@ -797,17 +797,17 @@ void styCmdBeginDebugLabel(const struct StyCommandBuffer *commandBuffer,
 
 void styCmdEndDebugLabel(const struct StyCommandBuffer *commandBuffer);
 
-void styCreateBuffer(struct StyDevice *device,
+void styCreateBuffer(const struct StyDevice *device,
                      const struct StyBufferInfo *pCreateInfo,
                      struct StyGpuPtr *pBuffer);
 
-void styDestroyBuffer(struct StyDevice *device, struct StyGpuPtr buffer);
+void styDestroyBuffer(const struct StyDevice *device, struct StyGpuPtr buffer);
 
-void styCreateImage(struct StyDevice *device,
+void styCreateImage(const struct StyDevice *device,
                     const struct StyImageInfo *pCreateInfo,
                     struct StyGpuImage *pImage);
 
-void styDestroyImage(struct StyDevice *device, struct StyGpuImage image);
+void styDestroyImage(const struct StyDevice *device, struct StyGpuImage image);
 
 void *styGetBufferHostAddress(const struct StyDevice *device, struct StyGpuPtr buffer);
 
@@ -829,15 +829,15 @@ void styGetSamplerDescriptor(const struct StyDevice *device,
                              const struct StySamplerInfo *pSamplerInfo,
                              struct StySamplerDescriptor *pDescriptor);
 
-void styWriteSampledImageDescriptor(struct StyDevice *device,
+void styWriteSampledImageDescriptor(const struct StyDevice *device,
                                     uint32_t index,
                                     struct StyGpuImage image);
 
-void styWriteStorageImageDescriptor(struct StyDevice *device,
+void styWriteStorageImageDescriptor(const struct StyDevice *device,
                                     uint32_t index,
                                     struct StyGpuImage image);
 
-void styWriteSamplerDescriptor(struct StyDevice *device,
+void styWriteSamplerDescriptor(const struct StyDevice *device,
                                uint32_t index,
                                const struct StySamplerInfo *pSamplerInfo);
 
@@ -847,11 +847,11 @@ void styCreateQueue(struct StyDevice *device,
                     uint32_t commandBuffersPerPool,
                     struct StyQueue **pQueue);
 
-void styCreateSemaphore(struct StyDevice *device,
+void styCreateSemaphore(const struct StyDevice *device,
                         uint64_t initialValue,
                         struct StySemaphore *pSemaphore);
 
-void styDestroySemaphore(struct StyDevice *device, struct StySemaphore semaphore);
+void styDestroySemaphore(const struct StyDevice *device, struct StySemaphore semaphore);
 
 void styWaitSemaphore(const struct StyDevice *device,
                       struct StySemaphore semaphore,
@@ -864,24 +864,24 @@ void styWaitSemaphores(const struct StyDevice *device,
 
 uint64_t styGetSemaphoreCounterValue(const struct StyDevice *device, struct StySemaphore semaphore);
 
-void styCreateComputePipeline(struct StyDevice *device,
+void styCreateComputePipeline(const struct StyDevice *device,
                               const struct StyShaderIR *pComputeIr,
                               struct StyPipeline *pPipeline);
 
-void styCreateGraphicsPipeline(struct StyDevice *device,
+void styCreateGraphicsPipeline(const struct StyDevice *device,
                                const struct StyShaderIR *pVertexIr,
                                const struct StyShaderIR *pFragmentIr,
                                const struct StyRasterInfo *pRasterInfo,
                                struct StyPipeline *pPipeline);
 
-void styCreateMeshletPipeline(struct StyDevice *device,
+void styCreateMeshletPipeline(const struct StyDevice *device,
                               const struct StyShaderIR *pTaskIr,
                               const struct StyShaderIR *pMeshletIr,
                               const struct StyShaderIR *pFragmentIr,
                               const struct StyRasterInfo *pRasterInfo,
                               struct StyPipeline *pPipeline);
 
-void styDestroyPipeline(struct StyDevice *device, struct StyPipeline pipeline);
+void styDestroyPipeline(const struct StyDevice *device, struct StyPipeline pipeline);
 
 void stySetBufferName(const struct StyDevice *device, struct StyGpuPtr buffer, const char *pName);
 

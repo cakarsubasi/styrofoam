@@ -878,7 +878,7 @@ pub trait DeviceRHI {
     /// # Valid usage
     /// - `details.size` must be greater than 0
     /// - `details.size` must not be greater than the amount of available memory (maybe I should make this function fallible)
-    fn create_buffer(&mut self, details: &BufferInfo) -> Self::GpuPtr;
+    fn create_buffer(&self, details: &BufferInfo) -> Self::GpuPtr;
 
     /// Create an image
     ///
@@ -901,7 +901,7 @@ pub trait DeviceRHI {
     ///
     /// # Valid usage
     /// - TODO
-    fn create_image(&mut self, details: &ImageInfo) -> GpuImage;
+    fn create_image(&self, details: &ImageInfo) -> GpuImage;
 
     /// Acquire a host mapped pointer to buffer
     ///
@@ -964,7 +964,7 @@ pub trait DeviceRHI {
     /// # Safety
     /// - `ptr` must not be in use when this function is called. Using a timeline semaphore to wait on all
     /// computations on the memory to complete is sufficient to ensure this.
-    unsafe fn destroy_buffer(&mut self, ptr: Self::GpuPtr);
+    unsafe fn destroy_buffer(&self, ptr: Self::GpuPtr);
 
     /// Deallocate an image
     ///
@@ -977,7 +977,7 @@ pub trait DeviceRHI {
     /// # Safety
     /// - `image` must not be in use when this function is called. Using a timeline semaphore to wait on all
     /// computations on the image to complete is sufficient to ensure this.
-    unsafe fn destroy_image(&mut self, image: GpuImage);
+    unsafe fn destroy_image(&self, image: GpuImage);
 
     /// Get bytes for a sampled image descriptor
     ///
@@ -1006,14 +1006,14 @@ pub trait DeviceRHI {
     /// - `idx` must be lower than the maximum number of descriptors
     /// - `image` must be a sampled image
     /// - `image` must be live
-    fn write_sampled_image_descriptor(&mut self, idx: u32, image: GpuImage);
+    fn write_sampled_image_descriptor(&self, idx: u32, image: GpuImage);
 
     /// Write a sampler descriptor to the managed descriptor heap
     ///
     /// # Valid usage
     /// - `idx` must be lower than the maximum number of descriptors
     /// - `sampler` must be a valid [SamplerInfo] structure
-    fn write_sampler_descriptor(&mut self, idx: u32, sampler: &SamplerInfo);
+    fn write_sampler_descriptor(&self, idx: u32, sampler: &SamplerInfo);
 
     /// Write a storage image descriptor to the managed descriptor heap
     ///
@@ -1021,7 +1021,7 @@ pub trait DeviceRHI {
     /// - `idx` must be lower than the maximum number of descriptors
     /// - `image` must be a storage image
     /// - `image` must be live
-    fn write_storage_image_descriptor(&mut self, idx: u32, image: GpuImage);
+    fn write_storage_image_descriptor(&self, idx: u32, image: GpuImage);
 
     /// Acquire a submission queue and allocate command buffers
     ///
@@ -1031,7 +1031,7 @@ pub trait DeviceRHI {
     /// - `command_pools` must be greater than 0.
     /// - `command_buffers_per_pool` must be greater than 0.
     fn create_queue(
-        &mut self,
+        &self,
         ty: QueueType,
         command_pools: u32,
         command_buffers_per_pool: u32,
@@ -1051,7 +1051,7 @@ pub trait DeviceRHI {
     /// between multiple command buffers in a single submission.
     ///
     /// See [crate::Semaphore].
-    fn create_semaphore(&mut self, initial_value: u64) -> Self::Semaphore;
+    fn create_semaphore(&self, initial_value: u64) -> Self::Semaphore;
 
     /// Wait using semaphores on the host
     ///
@@ -1069,7 +1069,7 @@ pub trait DeviceRHI {
     ///
     /// # Valid usage
     /// - `compute_ir.entry_point` must be an entry point to a compute shader.
-    unsafe fn create_compute_pipeline(&mut self, compute_ir: &ShaderIR) -> Self::Pipeline;
+    unsafe fn create_compute_pipeline(&self, compute_ir: &ShaderIR) -> Self::Pipeline;
 
     /// Create a graphics pipeline
     ///
@@ -1081,7 +1081,7 @@ pub trait DeviceRHI {
     /// - `fragment_ir.entry_point` must be an entry point to a fragment shader.
     ///
     unsafe fn create_graphics_pipeline(
-        &mut self,
+        &self,
         vertex_ir: &ShaderIR,
         fragment_ir: &ShaderIR,
         description: &RasterInfo,
@@ -1098,7 +1098,7 @@ pub trait DeviceRHI {
     /// - `meshlet_ir.entry_point` must be an entry point to a mesh shader.
     /// - `fragment_ir.entry_point` must be an entry point to a fragment shader.
     unsafe fn create_meshlet_pipeline(
-        &mut self,
+        &self,
         task_ir: Option<&ShaderIR>,
         meshlet_ir: &ShaderIR,
         fragment_ir: &ShaderIR,

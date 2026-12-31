@@ -1,6 +1,9 @@
 
 This library does not follow semantic versioning (at least for now).
 
+## v0.3.3
+- Most `DeviceRHI` functions now take `&self` instead of `&mut self`
+
 ## v0.3.2
 - Added `CommandRHI::set_scissor` to dynamically set scissor state.
 - Guard against out of bounds writes to the descriptor sets.
