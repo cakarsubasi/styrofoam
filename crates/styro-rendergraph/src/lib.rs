@@ -1,3 +1,4 @@
+//! styrofoam rendergraph
 use ahash::AHashMap;
 use bytemuck::NoUninit;
 use raw_window_handle::{RawDisplayHandle, RawWindowHandle};
@@ -11,10 +12,11 @@ use crate::{
     Load::Inherit,
     caches::{Caches, ImageResource, PhysicalResource},
     resource::{
-        BufferHandle, ImageHandle, LogicalResource, LogicalResourceDescriptor, Persistent, Res,
-        ResourceKind, ResourceUsage, Sampler,
+        BufferHandle, ImageDesc, ImageHandle, LogicalResource, LogicalResourceDescriptor,
+        Persistent, Res, ResourceKind, ResourceUsage, Sampler,
     },
     schedule::{Access, BarrierInfo, PassOrder, schedule},
+    shader::{Shader, ShaderSource},
 };
 
 mod caches;
@@ -24,6 +26,7 @@ pub mod gpu_bump;
 pub mod pass;
 pub mod resource;
 mod schedule;
+mod shader;
 
 pub struct RenderGraph {
     device: rhi::Device,
@@ -79,6 +82,19 @@ impl<'graph, 'frame> Pass<'graph, 'frame> {
     }
 }
 
+/// A frame in the rendergraph
+///
+/// - Use [new_pass](Self::new_pass) to start a new pass.
+/// - Use [run](Self::run) to execute recorded passes.
+///
+/// Passes are scheduled based on resource dependencies based on the
+/// following principles.
+/// - A pass that produces a resource that another pass consumes will
+///   be scheduled earlier than that pass.
+/// - If two passes write to the same resource are scheduled relative
+///   to their recording order.
+/// - If two passes read from the same resource, they are not sequenced
+///   relative to each other except when required by a different resource.
 pub struct Frame<'graph, 'frame> {
     graph: &'graph mut RenderGraph,
     passes: Vec<Pass<'graph, 'frame>>,
@@ -87,6 +103,7 @@ pub struct Frame<'graph, 'frame> {
     persistent: AHashMap<PersistentId, LogicalId>,
 }
 
+/// Builder for a single pass
 pub struct PassBuilder<'graph, 'frame, 'pass> {
     label: Option<&'pass str>,
     frame: &'pass mut Frame<'graph, 'frame>,
@@ -94,6 +111,10 @@ pub struct PassBuilder<'graph, 'frame, 'pass> {
 }
 
 pub struct PassContext<'graph, 'pass> {
+    /// The command buffer belonging to this pass
+    ///
+    /// Probably should not be used directly externally, unless you
+    /// want to cause a lot of carnage. But provided just in case.
     pub command_buffer: &'pass mut rhi::CommandBuffer,
     frame_in_flight_index: usize,
     graph: &'pass mut RenderGraph,
@@ -102,6 +123,7 @@ pub struct PassContext<'graph, 'pass> {
 }
 
 impl<'graph, 'frame, 'pass> PassBuilder<'graph, 'frame, 'pass> {
+    /// Declare a dependency
     pub fn input_ref<T: LogicalResource>(&mut self, id: Res<T>, usage: impl ResourceUsage) {
         self.frame.accesses.push(Access {
             resource: id.id,
@@ -111,6 +133,7 @@ impl<'graph, 'frame, 'pass> PassBuilder<'graph, 'frame, 'pass> {
         self.accesses.end += 1;
     }
 
+    /// Emit a resource
     pub fn output_ref<D: LogicalResourceDescriptor>(
         &mut self,
         desc: D,
@@ -135,9 +158,9 @@ impl<'graph, 'frame, 'pass> PassBuilder<'graph, 'frame, 'pass> {
         unsafe { Res::from_idx(resource_id) }
     }
 
+    /// Provide the pass
     pub fn build(self, callback: impl FnOnce(PassContext<'graph, '_>) + 'frame) {
         let pass = Box::new(callback);
-        // TODO
         self.frame.passes.push(Pass::new(
             self.label.map(|str| String::from(str)),
             pass,
@@ -162,8 +185,17 @@ impl<'graph, 'frame> Frame<'graph, 'frame> {
         }
     }
 
+    pub fn shader<S: ShaderSource, P>(
+        &mut self,
+        _source: S,
+        _raster: rhi::RasterInfo,
+        _blend: Option<rhi::BlendInfo>,
+    ) -> Shader<'frame, P> {
+        todo!()
+    }
+
     pub fn sampler(&mut self, info: &rhi::SamplerInfo) -> Sampler {
-        let device = &mut self.graph.device;
+        let device = self.graph.device_mut();
         device.write_sampler_descriptor(0, info);
         // TODO: get samplers done
         unsafe { Sampler::from_idx(0) }
@@ -292,6 +324,17 @@ impl<'graph, 'frame> Frame<'graph, 'frame> {
             self.resources[0].physical.unwrap(),
         );
         self.graph.frame_index += 1;
+    }
+
+    pub fn get_desc<T: LogicalResource>(&self, render_target: Res<T>) -> T::Descriptor {
+        // TODO: less hacky approach to handling swapchain bs
+        if render_target.id == 0 {
+            <T as LogicalResource>::Descriptor::from_kind(ResourceKind::Image(ImageDesc {
+                desc: *self.get_swapchain_image_physical_resource().info(),
+            }))
+        } else {
+            LogicalResourceDescriptor::from_kind(self.resources[render_target.id].kind)
+        }
     }
 }
 
@@ -460,6 +503,10 @@ impl<'graph, 'pass> PassContext<'graph, 'pass> {
 
         self.command_buffer.begin_rendering(&rendering_info);
         RenderPass { context: self }
+    }
+
+    pub fn render_pass2(&mut self) -> RenderPass<'graph, '_, 'pass> {
+        todo!()
     }
 }
 

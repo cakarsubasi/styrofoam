@@ -14,7 +14,10 @@ fn compile(shader: &str, name: &str, extra_args: &[&str]) {
         .status()
         .expect("failed to run `slangc`; install the Vulkan SDK and make sure it is on PATH");
 
-    assert!(status.success(), "slangc failed to compile {shader} ({name})");
+    assert!(
+        status.success(),
+        "slangc failed to compile {shader} ({name})"
+    );
 }
 
 fn main() {

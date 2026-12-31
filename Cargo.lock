@@ -2752,6 +2752,7 @@ dependencies = [
  "bytemuck",
  "raw-window-handle",
  "styro-rhi",
+ "styro-shader-tools",
 ]
 
 [[package]]

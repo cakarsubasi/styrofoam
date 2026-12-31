@@ -390,6 +390,7 @@ pub enum ImageUsageType {
     TransferRead,
     TransferWrite,
     ColorAttachmentWrite,
+    DepthAttachmentWrite,
     ShaderRead,
     ShaderWrite,
 }
@@ -409,6 +410,7 @@ impl ResourceUsage for ImageUsage {
             ImageUsageType::TransferRead => AccessType::Read,
             ImageUsageType::TransferWrite => AccessType::Write,
             ImageUsageType::ColorAttachmentWrite => AccessType::Write,
+            ImageUsageType::DepthAttachmentWrite => AccessType::Write,
             ImageUsageType::ShaderRead => AccessType::Read,
             ImageUsageType::ShaderWrite => AccessType::Write,
         }
@@ -419,6 +421,7 @@ impl ResourceUsage for ImageUsage {
             ImageUsageType::TransferRead => Stage::Transfer,
             ImageUsageType::TransferWrite => Stage::Transfer,
             ImageUsageType::ColorAttachmentWrite => Stage::ColorAttachment,
+            ImageUsageType::DepthAttachmentWrite => Stage::ColorAttachment, // hmmm...
             ImageUsageType::ShaderRead => Stage::Shader,
             ImageUsageType::ShaderWrite => Stage::Shader,
         }
@@ -443,6 +446,13 @@ impl ImageUsage {
     pub fn color_write() -> Self {
         Self {
             usage: ImageUsageType::ColorAttachmentWrite,
+            persist: None,
+        }
+    }
+
+    pub fn depth_write() -> Self {
+        Self {
+            usage: ImageUsageType::DepthAttachmentWrite,
             persist: None,
         }
     }
