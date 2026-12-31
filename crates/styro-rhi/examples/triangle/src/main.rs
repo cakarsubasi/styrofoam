@@ -36,7 +36,7 @@ impl ApplicationHandler for App {
             let display = event_loop.display_handle().expect("No display handle").as_raw();
             let window_handle = window.window_handle().expect("No window handle").as_raw();
 
-            let mut device = rhi::create_device(&rhi::DeviceCreateInfo {
+            let device = rhi::create_device(&rhi::DeviceCreateInfo {
                 device_idx: 0,
                 device_features: rhi::DeviceFeatures::default(),
                 presentation: Some(display.into()),
