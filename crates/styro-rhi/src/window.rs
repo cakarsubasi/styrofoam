@@ -264,10 +264,8 @@ pub struct SwapchainInfo {
     /// there should be more images available than there being actively presented to
     /// avoid stalling the rendering.
     pub size: u32,
-    /// Swapchain format
-    pub format: Format,
-    /// Swapchain color space
-    pub color_space: ColorSpace,
+    /// Swapchain surface format and color space
+    pub surface_format: SurfaceFormat,
     /// Preferred extent
     ///
     /// Certain platforms such as Wayland determine surface extents based on swapchain extent

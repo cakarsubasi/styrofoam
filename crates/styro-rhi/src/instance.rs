@@ -68,6 +68,16 @@ pub struct DeviceCreateInfo {
     //pub debug_callback: Option<usize>,
 }
 
+impl Default for DeviceCreateInfo {
+    fn default() -> Self {
+        Self {
+            device_idx: 0,
+            device_features: Default::default(),
+            presentation: None,
+        }
+    }
+}
+
 /// Create a logical graphics adapter.
 ///
 /// # Valid usage

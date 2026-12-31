@@ -13,7 +13,7 @@ Features to add, things to complete, things to potentially investigate (etc.) be
   - Would also make descriptor indexing behave more uniformly with descriptor heaps.
 - [ ] Provide depth-stencil formats/attachments as one object.
   - Or maybe split the `Clear` enum?
-- [ ] `SwapchainInfo` should take `SurfaceFormat`
+- [x] `SwapchainInfo` should take `SurfaceFormat`
   - This just makes more sense.
 - [ ] Readd the API for dual source blending
 - [ ] Move non-Vulkan specific parts to top namespace.

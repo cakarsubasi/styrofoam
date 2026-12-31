@@ -305,8 +305,8 @@ impl Swapchain {
         let swapchain_create_info = vk::SwapchainCreateInfoKHR::default()
             .surface(surface.inner)
             .image_extent(extent)
-            .image_format(info.format.into())
-            .image_color_space(info.color_space.into())
+            .image_format(info.surface_format.format.into())
+            .image_color_space(info.surface_format.color_space.into())
             .image_usage(
                 vk::ImageUsageFlags::TRANSFER_DST
                     | vk::ImageUsageFlags::TRANSFER_SRC
@@ -387,7 +387,7 @@ impl Swapchain {
                     let view = device.inner.create_image_view(
                         &vk::ImageViewCreateInfo::default()
                             .view_type(vk::ImageViewType::TYPE_2D)
-                            .format(self.info.format.into())
+                            .format(self.info.surface_format.format.into())
                             .image(image)
                             .subresource_range(vk::ImageSubresourceRange {
                                 aspect_mask: vk::ImageAspectFlags::COLOR,
@@ -407,7 +407,7 @@ impl Swapchain {
                             mip_count: 1,
                             layer_count: 1,
                             sample_count: crate::SampleCount::X1,
-                            format: self.info.format,
+                            format: self.info.surface_format.format,
                             usage: ImageUsage::General,
                         },
                         data: ImageData::Swapchain(super::gpu_resources::SwapchainImageData {

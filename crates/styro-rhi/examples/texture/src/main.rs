@@ -241,6 +241,7 @@ impl ApplicationHandler for App {
             let sdr_formats = || {
                 surface_formats
                     .iter()
+                    .copied()
                     .filter(|format| matches!(format.color_space, rhi::ColorSpace::SrgbNonlinear))
             };
             // Prefer an sRGB format, so the hardware encodes what the shader outputs
@@ -273,8 +274,7 @@ impl ApplicationHandler for App {
                     &window_data,
                     &rhi::SwapchainInfo {
                         size: FRAMES_IN_FLIGHT as u32,
-                        format: surface_format.format,
-                        color_space: surface_format.color_space,
+                        surface_format,
                         preferred_extent: [800, 600],
                     },
                 )
@@ -395,7 +395,11 @@ impl ApplicationHandler for App {
                     );
                     command_buffer.end_rendering();
 
-                    command_buffer.signal_after(rhi::Stage::BOTTOM_OF_PIPE, semaphore, *frame_index);
+                    command_buffer.signal_after(
+                        rhi::Stage::BOTTOM_OF_PIPE,
+                        semaphore,
+                        *frame_index,
+                    );
 
                     unsafe { queue.submit(&[command_buffer]).unwrap() };
                     handles.window.pre_present_notify();

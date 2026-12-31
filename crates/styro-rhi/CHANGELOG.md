@@ -5,6 +5,7 @@ This library does not follow semantic versioning (at least for now).
 - Most `DeviceRHI` functions now take `&self` instead of `&mut self`
 - (Breaking) Removed `type GpuPtr;` from `DeviceRHI` and `CommandRHI`
 - (Breaking) Moved the modules of `GpuImage` and `GpuPtr`
+- (Breaking) Merged `format` and `color_space` in `SwapchainInfo`
 
 ## v0.3.2
 - Added `CommandRHI::set_scissor` to dynamically set scissor state.

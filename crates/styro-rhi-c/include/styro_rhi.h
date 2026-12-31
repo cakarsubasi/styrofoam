@@ -662,8 +662,7 @@ typedef struct StySurfaceFormat {
 
 typedef struct StySwapchainInfo {
   uint32_t size;
-  enum StyFormat format;
-  enum StyColorSpace colorSpace;
+  struct StySurfaceFormat surfaceFormat;
   uint32_t preferredExtent[2];
 } StySwapchainInfo;
 

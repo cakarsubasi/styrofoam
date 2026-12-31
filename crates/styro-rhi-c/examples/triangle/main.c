@@ -154,8 +154,7 @@ static void init(App *app) {
     SDL_GetWindowSizeInPixels(app->window, &width, &height);
     app->swapchainInfo = (StySwapchainInfo){
         .size = FRAMES_IN_FLIGHT,
-        .format = surfaceFormat.format,
-        .colorSpace = surfaceFormat.colorSpace,
+        .surfaceFormat = surfaceFormat,
         .preferredExtent = {(uint32_t)width, (uint32_t)height},
     };
     check(styCreateSwapchain(app->device, app->queue, &windowData, &app->swapchainInfo,

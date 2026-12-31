@@ -326,8 +326,10 @@ impl<'graph, 'frame> RenderGraph {
                     &rhi::WindowSystemData::from_raw_handles(display_handle, window_handle),
                     &rhi::SwapchainInfo {
                         size: FRAMES_IN_FLIGHT,
-                        format,
-                        color_space: rhi::ColorSpace::SrgbNonlinear,
+                        surface_format: rhi::SurfaceFormat {
+                            format,
+                            color_space: rhi::ColorSpace::SrgbNonlinear,
+                        },
                         preferred_extent: [0, 0],
                     },
                 )

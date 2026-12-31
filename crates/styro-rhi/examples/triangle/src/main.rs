@@ -36,41 +36,25 @@ impl ApplicationHandler for App {
             let display = event_loop.display_handle().expect("No display handle").as_raw();
             let window_handle = window.window_handle().expect("No window handle").as_raw();
 
-            let device = rhi::create_device(&rhi::DeviceCreateInfo {
-                device_idx: 0,
-                device_features: rhi::DeviceFeatures::default(),
-                presentation: Some(display.into()),
-            });
+            let info = rhi::DeviceCreateInfo { presentation: Some(display.into()), ..Default::default() };
+            let device = rhi::create_device(&info);
             let queue = device.create_queue(rhi::QueueType::Graphics, FRAMES_IN_FLIGHT as u32, 1);
 
             let window_data = unsafe { rhi::WindowSystemData::from_raw_handles(display, window_handle) };
             let surface_formats = device.enumerate_surface_formats(&window_data);
             let cond = |format: &SurfaceFormat| matches!(format.color_space, rhi::ColorSpace::SrgbNonlinear);
             let surface_format = surface_formats.into_iter().find(cond).expect("No SDR capable surface.");
-            let swapchain = device
-                .create_swapchain(
-                    &queue,
-                    &window_data,
-                    &rhi::SwapchainInfo {
-                        size: FRAMES_IN_FLIGHT as u32,
-                        format: surface_format.format,
-                        color_space: surface_format.color_space,
-                        preferred_extent: [800, 600],
-                    },
-                )
-                .unwrap();
+            let info = rhi::SwapchainInfo { size: FRAMES_IN_FLIGHT as u32, surface_format, preferred_extent: [800, 600] };
+            let swapchain = device.create_swapchain(&queue, &window_data, &info).unwrap();
 
             let semaphore = device.create_semaphore(0);
 
             let spv = include_bytes!(concat!(env!("OUT_DIR"), "/triangle.spv"));
             let text = rhi::read_spv(&mut std::io::Cursor::new(spv)).unwrap();
-            let pipeline = unsafe {
-                device.create_graphics_pipeline(
-                    &rhi::ShaderIR { bytes: &text, entry: c"triangle_vert" },
-                    &rhi::ShaderIR { bytes: &text, entry: c"triangle_frag" },
-                    &rhi::RasterInfo { color_formats: &[surface_format.format], ..Default::default() },
-                )
-            };
+            let vert = rhi::ShaderIR { bytes: &text, entry: c"triangle_vert" };
+            let frag = rhi::ShaderIR { bytes: &text, entry: c"triangle_frag" };
+            let info = rhi::RasterInfo { color_formats: &[surface_format.format], ..Default::default() };
+            let pipeline = unsafe { device.create_graphics_pipeline(&vert, &frag, &info) };
 
             *self = App::Handles { window, _device: device, queue, swapchain, semaphore, pipeline, frame_index: 1 };
             if let App::Handles { window, .. } = &self {
@@ -95,10 +79,8 @@ impl ApplicationHandler for App {
                     let mut command_buffer = queue.begin_recording(command_pool as u32);
                     command_buffer.begin_presenting(swapchain_image);
 
-                    command_buffer.begin_rendering(&rhi::RenderingInfo {
-                        color_attachments: &[rhi::Attachment { image: swapchain_image, ..Default::default() }],
-                        ..Default::default()
-                    });
+                    let attachments = [rhi::Attachment { image: swapchain_image, ..Default::default() }];
+                    command_buffer.begin_rendering(&rhi::RenderingInfo { color_attachments: &attachments, ..Default::default() });
                     command_buffer.set_pipeline(&pipeline);
                     command_buffer.draw(&[], 3, 1);
                     command_buffer.end_rendering();
