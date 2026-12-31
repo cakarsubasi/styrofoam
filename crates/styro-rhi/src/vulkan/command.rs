@@ -239,11 +239,10 @@ impl CommandBuffer {
 }
 
 impl CommandRHI for CommandBuffer {
-    type GpuPtr = GpuPtr;
     type Pipeline = Pipeline;
     type Semaphore = Semaphore;
 
-    fn copy_buffer(&mut self, src: Self::GpuPtr, dst: Self::GpuPtr) {
+    fn copy_buffer(&mut self, src: GpuPtr, dst: GpuPtr) {
         let heap = self.heap.read().unwrap();
         let src_buffer = heap.ptr_to_buffer(src);
         let dst_buffer = heap.ptr_to_buffer(dst);
@@ -270,7 +269,7 @@ impl CommandRHI for CommandBuffer {
         }
     }
 
-    fn copy_to_image(&mut self, src: Self::GpuPtr, dst: ImageCopyRegion) {
+    fn copy_to_image(&mut self, src: GpuPtr, dst: ImageCopyRegion) {
         assert!(
             dst.is_within_bounds(),
             "Provided offset and extent are out of bounds for the destination image."
@@ -300,7 +299,7 @@ impl CommandRHI for CommandBuffer {
         }
     }
 
-    fn copy_from_image(&mut self, src: ImageCopyRegion, dst: Self::GpuPtr) {
+    fn copy_from_image(&mut self, src: ImageCopyRegion, dst: GpuPtr) {
         assert!(
             src.is_within_bounds(),
             "Provided offset and extent are out of bounds for the source image."
@@ -392,7 +391,7 @@ impl CommandRHI for CommandBuffer {
         }
     }
 
-    fn bind_descriptor_heap(&mut self, resource_heap: Self::GpuPtr, sampler_heap: Self::GpuPtr) {
+    fn bind_descriptor_heap(&mut self, resource_heap: GpuPtr, sampler_heap: GpuPtr) {
         let resource_heap_null = resource_heap.is_null();
         let sampler_heap_null = sampler_heap.is_null();
 
@@ -492,9 +491,7 @@ impl CommandRHI for CommandBuffer {
                 .src_stage_mask(before.into())
                 .src_access_mask(vk::AccessFlags2::MEMORY_WRITE)
                 .dst_stage_mask(after.into())
-                .dst_access_mask(
-                    vk::AccessFlags2::MEMORY_READ | vk::AccessFlags2::MEMORY_WRITE,
-                )];
+                .dst_access_mask(vk::AccessFlags2::MEMORY_READ | vk::AccessFlags2::MEMORY_WRITE)];
 
             let dependency_info = vk::DependencyInfo::default().memory_barriers(&barriers);
             self.device
@@ -629,7 +626,7 @@ impl CommandRHI for CommandBuffer {
         }
     }
 
-    fn dispatch_indirect(&mut self, data: PushData, indirect_buffer: Self::GpuPtr) {
+    fn dispatch_indirect(&mut self, data: PushData, indirect_buffer: GpuPtr) {
         unsafe {
             self.push_data(data);
             let heap = self.heap.read().unwrap();
@@ -775,7 +772,7 @@ impl CommandRHI for CommandBuffer {
         }
     }
 
-    fn draw_indexed(&mut self, data: PushData, indices: Self::GpuPtr, instances: u32) {
+    fn draw_indexed(&mut self, data: PushData, indices: GpuPtr, instances: u32) {
         unsafe {
             self.push_data(data);
 
@@ -803,12 +800,7 @@ impl CommandRHI for CommandBuffer {
         }
     }
 
-    fn draw_indexed_indirect(
-        &mut self,
-        data: PushData,
-        indices: Self::GpuPtr,
-        indirect: Self::GpuPtr,
-    ) {
+    fn draw_indexed_indirect(&mut self, data: PushData, indices: GpuPtr, indirect: GpuPtr) {
         unsafe {
             self.push_data(data);
 
@@ -856,7 +848,7 @@ impl CommandRHI for CommandBuffer {
         }
     }
 
-    fn draw_meshlets_indirect(&mut self, data: PushData, indirect: Self::GpuPtr) {
+    fn draw_meshlets_indirect(&mut self, data: PushData, indirect: GpuPtr) {
         unsafe {
             self.push_data(data);
 

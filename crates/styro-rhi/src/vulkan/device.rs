@@ -213,9 +213,8 @@ impl DeviceRHI for Device {
     type Pipeline = Pipeline;
     type Semaphore = Semaphore;
     type Queue = Queue;
-    type GpuPtr = GpuPtr;
 
-    fn create_buffer(&self, details: &BufferInfo) -> Self::GpuPtr {
+    fn create_buffer(&self, details: &BufferInfo) -> GpuPtr {
         self.heap.write().unwrap().create_buffer(details)
     }
 
@@ -223,7 +222,7 @@ impl DeviceRHI for Device {
         self.heap.write().unwrap().create_image(details)
     }
 
-    fn buffer_host_addr(&self, ptr: Self::GpuPtr) -> *mut u8 {
+    fn buffer_host_addr(&self, ptr: GpuPtr) -> *mut u8 {
         let heap = self.heap.read().unwrap();
 
         let buffer = heap.ptr_to_buffer(ptr);
@@ -232,7 +231,7 @@ impl DeviceRHI for Device {
         unsafe { buffer.mapped_ptr.unwrap().byte_add(ptr.offset as usize) }
     }
 
-    fn buffer_device_addr(&self, ptr: Self::GpuPtr) -> u64 {
+    fn buffer_device_addr(&self, ptr: GpuPtr) -> u64 {
         let heap = self.heap.read().unwrap();
 
         let buffer = heap.ptr_to_buffer(ptr);
@@ -245,7 +244,7 @@ impl DeviceRHI for Device {
         }
     }
 
-    unsafe fn destroy_buffer(&self, ptr: Self::GpuPtr) {
+    unsafe fn destroy_buffer(&self, ptr: GpuPtr) {
         if ptr.is_null() {
             return;
         }
@@ -787,7 +786,7 @@ impl DeviceRHI for Device {
         }
     }
 
-    fn invalidate_memory_region(&self, ptr: Self::GpuPtr, location: MemoryLocation) {
+    fn invalidate_memory_region(&self, ptr: GpuPtr, location: MemoryLocation) {
         let heap = self.heap.read().unwrap();
         let buffer = heap.ptr_to_buffer(ptr);
         let allocator = &self.handles.allocator;

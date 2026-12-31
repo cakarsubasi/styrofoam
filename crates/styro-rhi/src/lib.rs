@@ -859,11 +859,6 @@ pub trait DeviceRHI {
     /// See [DeviceRHI::create_queue] and [crate::Queue].
     type Queue: QueueRHI;
 
-    /// A GPU resource handle
-    ///
-    /// See [crate::GpuPtr].
-    type GpuPtr;
-
     /// Create a buffer
     ///
     /// Creates a buffer with the correct alignment and returns a handle. The handle can be freed with a
@@ -878,7 +873,7 @@ pub trait DeviceRHI {
     /// # Valid usage
     /// - `details.size` must be greater than 0
     /// - `details.size` must not be greater than the amount of available memory (maybe I should make this function fallible)
-    fn create_buffer(&self, details: &BufferInfo) -> Self::GpuPtr;
+    fn create_buffer(&self, details: &BufferInfo) -> GpuPtr;
 
     /// Create an image
     ///
@@ -922,7 +917,7 @@ pub trait DeviceRHI {
     /// where at least one is a write. Using a [Semaphore] where only one party has access to the memory region for
     /// a given value of the semaphore is sufficient. As is spatial partitioning.
     /// - Having a live [reference] is considered an implicit read.
-    fn buffer_host_addr(&self, ptr: Self::GpuPtr) -> *mut u8;
+    fn buffer_host_addr(&self, ptr: GpuPtr) -> *mut u8;
 
     /// Acquire the device address of a buffer
     ///
@@ -941,7 +936,7 @@ pub trait DeviceRHI {
     /// where at least one is a write. Using a [Semaphore] where only one party has access to the memory region for
     /// a given value of the semaphore is sufficient. As is spatial partitioning.
     /// - Having a live [reference] is considered an implicit read.
-    fn buffer_device_addr(&self, ptr: Self::GpuPtr) -> u64;
+    fn buffer_device_addr(&self, ptr: GpuPtr) -> u64;
 
     /// Invalidate memory region for either host or device
     ///
@@ -952,7 +947,7 @@ pub trait DeviceRHI {
     /// # Valid usage
     /// - `ptr` must be [Memory::Cached]
     /// - `ptr.size` and `ptr.offset` must be in bounds for the buffer.
-    fn invalidate_memory_region(&self, ptr: Self::GpuPtr, location: MemoryLocation);
+    fn invalidate_memory_region(&self, ptr: GpuPtr, location: MemoryLocation);
 
     /// Deallocate a buffer
     ///
@@ -964,7 +959,7 @@ pub trait DeviceRHI {
     /// # Safety
     /// - `ptr` must not be in use when this function is called. Using a timeline semaphore to wait on all
     /// computations on the memory to complete is sufficient to ensure this.
-    unsafe fn destroy_buffer(&self, ptr: Self::GpuPtr);
+    unsafe fn destroy_buffer(&self, ptr: GpuPtr);
 
     /// Deallocate an image
     ///
@@ -1328,7 +1323,6 @@ pub struct CommandDispatchIndirect {
 /// pool. When a submission operation takes place, all command buffers within that pool (whether submitted
 /// or not) are invalidated and any recorded commands that did not participate in the submission are ignored.
 pub trait CommandRHI {
-    type GpuPtr;
     type Pipeline;
     type Semaphore;
 
@@ -1337,7 +1331,7 @@ pub trait CommandRHI {
     /// # Valid usage
     /// - `src_buffer` and `dst_buffer` must respectively be in bounds
     /// - `src_buffer.size` must be greater than or equal to `dst_buffer.size`
-    fn copy_buffer(&mut self, src_buffer: Self::GpuPtr, dst_buffer: Self::GpuPtr);
+    fn copy_buffer(&mut self, src_buffer: GpuPtr, dst_buffer: GpuPtr);
 
     /// Copy `src_buffer` bytes to the `dst_image` region
     ///
@@ -1346,7 +1340,7 @@ pub trait CommandRHI {
     /// # Valid usage
     /// - `dst_image` must be within the bounds of its image
     /// - `src_buffer` must be large enough to hold the texels of the region
-    fn copy_to_image(&mut self, src_buffer: Self::GpuPtr, dst_image: ImageCopyRegion);
+    fn copy_to_image(&mut self, src_buffer: GpuPtr, dst_image: ImageCopyRegion);
 
     /// Copy the `src_image` region to `dst_buffer`
     ///
@@ -1355,7 +1349,7 @@ pub trait CommandRHI {
     /// # Valid usage
     /// - `src_image` must be within the bounds of its image
     /// - `dst_buffer` must be large enough to hold the texels of the region
-    fn copy_from_image(&mut self, src_image: ImageCopyRegion, dst_buffer: Self::GpuPtr);
+    fn copy_from_image(&mut self, src_image: ImageCopyRegion, dst_buffer: GpuPtr);
 
     /// Copy the `src_image` region to the `dst_image` region
     ///
@@ -1380,7 +1374,7 @@ pub trait CommandRHI {
     /// - `descriptor_heap` feature must be enabled.
     /// - if `resource_heap` is not null, it must be created with [BufferUsage::DescriptorHeap]
     /// - if `sampler_heap` is not null, it must be created with [BufferUsage::SamplerHeap]
-    fn bind_descriptor_heap(&mut self, resource_heap: Self::GpuPtr, sampler_heap: Self::GpuPtr);
+    fn bind_descriptor_heap(&mut self, resource_heap: GpuPtr, sampler_heap: GpuPtr);
 
     /// Emit a pipeline barrier
     ///
@@ -1456,7 +1450,7 @@ pub trait CommandRHI {
     ///
     /// # Valid usage
     /// - A compute pipeline must have bound using a previous call to [CommandRHI::set_pipeline].
-    fn dispatch_indirect(&mut self, data: PushData, indirect_buffer: Self::GpuPtr);
+    fn dispatch_indirect(&mut self, data: PushData, indirect_buffer: GpuPtr);
 
     /// Enter a render pass scope
     ///
@@ -1483,19 +1477,14 @@ pub trait CommandRHI {
     /// # Valid usage
     /// - `self` must be in a render pass scope.
     /// - A graphics pipeline must have been bound using a previous call to [CommandRHI::set_pipeline].
-    fn draw_indexed(&mut self, data: PushData, indices: Self::GpuPtr, instances: u32);
+    fn draw_indexed(&mut self, data: PushData, indices: GpuPtr, instances: u32);
 
     /// Draw primitives using indirect parameters and an index buffer
     ///
     /// # Valid usage
     /// - `self` must be in a render pass scope.
     /// - A graphics pipeline must have been bound using a previous call to [CommandRHI::set_pipeline].
-    fn draw_indexed_indirect(
-        &mut self,
-        data: PushData,
-        indices: Self::GpuPtr,
-        indirect: Self::GpuPtr,
-    );
+    fn draw_indexed_indirect(&mut self, data: PushData, indices: GpuPtr, indirect: GpuPtr);
 
     /// Draw mesh task work items
     ///
@@ -1509,5 +1498,5 @@ pub trait CommandRHI {
     /// # Valid usage
     /// - `self` must be in a render pass scope.
     /// - A meshlet pipeline must have been bound using a previous call to [CommandRHI::set_pipeline].
-    fn draw_meshlets_indirect(&mut self, data: PushData, dim_data: Self::GpuPtr);
+    fn draw_meshlets_indirect(&mut self, data: PushData, dim_data: GpuPtr);
 }
